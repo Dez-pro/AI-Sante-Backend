@@ -66,6 +66,12 @@ import { UsersModule } from './modules/users/users.module';
       useFactory: (config: ConfigService) => ({
         uri: config.getOrThrow<string>('mongo.uri'),
         dbName: config.get<string>('mongo.dbName'),
+        // Connexion non bloquante : NestFactory.create() ne doit pas attendre Mongo
+        // pour se résoudre, sinon app.listen() n'est jamais atteint à temps et les
+        // plateformes type Render tuent le process avant même que le port s'ouvre
+        // (ex. Atlas M0 en pause, IP non whitelistée, etc.). Mongoose continue de
+        // se (re)connecter en tâche de fond ; les requêtes sont bufferisées entre-temps.
+        lazyConnection: true,
         // Atlas M0 peut se mettre en pause après inactivité → on laisse le temps au cluster de redémarrer.
         serverSelectionTimeoutMS: 30000,
         connectTimeoutMS: 30000,
