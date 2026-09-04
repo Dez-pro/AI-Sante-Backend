@@ -8,14 +8,12 @@ import helmet from 'helmet';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
-    bufferLogs: true,
-  });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
   const logger = new Logger('Bootstrap');
   const config = app.get(ConfigService);
 
   const port = config.get<number>('app.port') ?? 3000;
-  const apiPrefix = config.get<string>('app.apiPrefix') ?? 'v1';
+  const apiPrefix = config.get<string>('app.apiPrefix') ?? '';
   const corsOrigins = config.get<string[]>('app.corsOrigins') ?? [];
   const nodeEnv = config.get<string>('app.nodeEnv');
 
@@ -29,8 +27,10 @@ async function bootstrap() {
     credentials: true,
   });
 
-  // Préfixe global /v1
-  app.setGlobalPrefix(apiPrefix);
+  // Préfixe global d'API (vide = routes à la racine)
+  if (apiPrefix && apiPrefix.length > 0) {
+    app.setGlobalPrefix(apiPrefix);
+  }
 
   // Trust proxy (pour récupérer la vraie IP derrière un load balancer)
   app.set('trust proxy', 1);
@@ -64,17 +64,19 @@ async function bootstrap() {
       )
       .build();
     const document = SwaggerModule.createDocument(app, swaggerConfig);
-    SwaggerModule.setup(`${apiPrefix}/docs`, app, document, {
+    const docsPath = apiPrefix ? `${apiPrefix}/docs` : 'docs';
+    SwaggerModule.setup(docsPath, app, document, {
       swaggerOptions: { persistAuthorization: true },
     });
-    logger.log(`📘 Swagger UI: http://localhost:${port}/${apiPrefix}/docs`);
+    logger.log(`📘 Swagger UI: http://localhost:${port}/${docsPath}`);
   }
 
   // Graceful shutdown
   app.enableShutdownHooks();
 
   await app.listen(port);
-  logger.log(`🚀 AI-Sante backend listening on :${port}/${apiPrefix} (env=${nodeEnv})`);
+  const base = apiPrefix ? `:${port}/${apiPrefix}` : `:${port}`;
+  logger.log(`🚀 AI-Sante backend listening on ${base} (env=${nodeEnv})`);
 }
 
 bootstrap().catch((err) => {

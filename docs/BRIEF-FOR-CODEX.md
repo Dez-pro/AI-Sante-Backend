@@ -1,16 +1,18 @@
 # Brief frontend AI-Sante — pour Codex / ChatGPT
 
-> Document à donner à Codex au démarrage du projet front. Tout ce dont il a besoin pour aligner son travail sur le backend NestJS.
+> Document à donner à Codex au démarrage du projet front.
+> **Backend V1 100% prêt** au moment de ce brief.
 
 ---
 
 ## 1. Contexte du projet
 
-**AI-Sante** est une plateforme SaaS médicale internationale (suivi patient multi-maladies, rééducation assistée standard + VR, accompagnement professionnel). Le projet est développé par deux agents IA en parallèle :
-- **Backend (NestJS + MongoDB)** : géré par Claude. Source de vérité de l'API.
-- **Frontend (React + Tailwind v4 + React Router)** : ton périmètre.
+**AI-Sante** est une plateforme SaaS médicale internationale pour l'Afrique francophone (cible initiale : Bénin).
+Mission : rendre la **rééducation accessible** aux personnes n'ayant pas les moyens d'un suivi clinique privé.
 
-Tu travailles avec un cahier des charges (CDC) et des spécifications fonctionnelles détaillées (SFD) déjà validés. Toutes les décisions d'architecture sont arrêtées et listées plus bas.
+Le projet est développé par deux agents IA en parallèle :
+- **Backend (NestJS + MongoDB)** : géré par Claude — V1 terminée (Sprints 0 à 8)
+- **Frontend (React + Tailwind v4 + React Router)** : ton périmètre
 
 ---
 
@@ -22,28 +24,13 @@ Tu construis **deux applications React séparées** :
 **Domaine prod** : `ai-sante.com`
 **Rôles servis** : visiteur, patient, médecin, admin de centre/ONG.
 
-Écrans à livrer :
-- **Landing** (CDC priorité P0)
-- **/auth** unique avec mode login/register pilotés par query string (`?mode=login` ou `?mode=register`)
-- **Onboarding patient** + dashboard patient (maladies, traitements, rééducation, KPI, RDV, messagerie)
-- **Onboarding médecin** (profil pro + upload documents) + dashboard médecin + écran "pending"
-- **Back-office admin centre/ONG** (membres, statistiques, invitations médecin)
-
 ### App 2 — `ai-sante-frontend-ops` (super_admin)
-**Domaine prod** : `ops.ai-sante.com` (peut être protégé par IP allowlist Cloudflare)
-**Rôle servi** : super_admin uniquement.
-
-Écrans à livrer (Sprint 8, après le reste) :
-- Login + 2FA TOTP
-- Liste/création/suspension des organisations (centre/ONG/hôpital)
-- Gestion plans SaaS
-- Audit logs globaux
-
-**Note** : tu peux retarder entièrement l'app ops à la fin. En attendant, les actions super_admin se font via Swagger UI + Postman.
+**Domaine prod** : `ops.ai-sante.com` (IP allowlist possible)
+**Rôle servi** : super_admin uniquement. **Prévu en dernier** (l'admin peut tout faire via API en attendant).
 
 ---
 
-## 3. Stack technique imposée (CDC)
+## 3. Stack technique imposée
 
 | Couche | Choix |
 |---|---|
@@ -52,175 +39,278 @@ Tu construis **deux applications React séparées** :
 | Styling | **Tailwind CSS v4** |
 | Routing | **React Router v6+** |
 | Langage | **TypeScript** |
-| Appels API | **TanStack Query (React Query) + Axios** ou **fetch** |
-| Formulaires | **react-hook-form + zod** (recommandé) |
+| API client | **TanStack Query + Axios** (recommandé) |
+| Formulaires | **react-hook-form + zod** |
 | i18n | **react-i18next** (FR par défaut) |
-| State | Local + React Query suffit pour V1. Pas de Redux. |
+| Génération types | **openapi-typescript** ou **orval** depuis `02-openapi.json` |
 
 ---
 
-## 4. Contrat avec le backend
+## 4. Contrat API (le plus important)
 
-### Source unique de vérité : `02-openapi.yaml`
+### 📄 Source unique de vérité
 
-Tout le contrat API est défini dans le fichier **`02-openapi.yaml`** joint à ce brief. **Tu ne devines jamais un endpoint, un payload ou un type — tu lis le YAML.**
+**`docs/02-openapi.json`** + **`docs/02-openapi.yaml`** — **générés automatiquement** à partir du code backend via `pnpm openapi:generate`. Tu peux les utiliser tels quels avec :
 
-### Comment l'utiliser
+- **openapi-typescript** pour générer les types TypeScript
+- **orval** pour générer les hooks React Query
+- **Swagger UI / Redoc** pour visualisation
 
-1. **Visualiser** : ouvre [editor.swagger.io](https://editor.swagger.io/) et colle le YAML, ou utilise l'extension VS Code "OpenAPI (Swagger) Editor".
-2. **Générer les types TypeScript** :
-   ```bash
-   npm install -D openapi-typescript
-   npx openapi-typescript ./openapi.yaml -o ./src/types/api.ts
-   ```
-3. **Générer les hooks React Query** (optionnel mais recommandé) :
-   ```bash
-   npm install -D orval
-   # Crée orval.config.ts puis :
-   npx orval
-   ```
+**Tu ne dois JAMAIS deviner un endpoint ou un payload — tu lis l'OpenAPI.**
+
+### Volume V1
+- **109 endpoints** dans **90 chemins**
+- **37 schémas** (DTO, modèles)
+- **22 modules métier**
 
 ### Conventions API
 
-- **Base URL dev** : `http://localhost:3000/v1`
-- **Base URL prod** : `https://api.ai-sante.com/v1`
-- **Auth** : header `Authorization: Bearer <accessToken>` sur toutes les routes sauf celles marquées `security: []`.
-- **Pagination** : `?page=1&limit=20` → réponse `{ items, total, page, limit }`.
-- **Erreurs** : format `{ statusCode, code, message, details? }`. Le champ `code` est **stable** (ex: `password_too_weak`, `consent_required`, `phone_already_used`) → utilise-le pour la traduction des messages.
-- **Multilingue** : les contenus catalogue (maladies, exercices, médicaments) retournent `{ fr: "...", en?: "..." }`. Affiche selon `user.preferredLanguage` ou header `Accept-Language`.
+| Aspect | Convention |
+|---|---|
+| Base URL dev | `http://localhost:3000` |
+| Base URL prod | `https://api.ai-sante.example.com` |
+| Auth | Header `Authorization: Bearer <accessToken>` |
+| Auth obtention | `POST /auth/register` puis `POST /auth/verify-phone` (OTP) → renvoie tokens |
+| Format date | ISO 8601 (`2026-05-16T10:30:00.000Z`) |
+| Pagination | `?page=1&limit=20` → `{ items, total, page, limit }` |
+| Erreur | `{ statusCode, code, message, requestId, path, timestamp, details? }` |
+| Multilingue | Header `Accept-Language: fr` ou `?lang=fr` |
+| Champs catalogue multilingues | `{ fr: "...", en?: "..." }` |
 
 ### Refresh token
 
-Le `accessToken` expire en 15 min. Implémente un **interceptor Axios** qui :
-1. Sur erreur `401` avec code `token_expired`, appelle `POST /auth/refresh` avec le `refreshToken`.
-2. Met à jour le store de tokens.
-3. Rejoue la requête originale.
-4. Si le refresh échoue → déconnexion + redirection `/auth?mode=login`.
+Le `accessToken` expire en 15 min. Implémente un **interceptor Axios** :
+1. Sur erreur `401` avec code `unauthorized` → appelle `POST /auth/refresh { refreshToken }`
+2. Met à jour le store, rejoue la requête
+3. Si refresh échoue → déconnecte + redirect `/auth?mode=login`
+
+### Codes d'erreur stables (exemples)
+
+Le champ `code` est stable pour la traduction côté front :
+- `phone_already_used`, `invalid_credentials`, `password_too_weak`
+- `consent_required_rehab_sessions`, `consent_required`
+- `safety_gate_blocked`, `slot_taken`, `slot_not_in_doctor_hours`
+- `messaging_consent_required`, `messaging_consent_revoked`
+- `narrative_quota_exceeded`, `messaging_quota_exceeded`
+- `doctor_status_required`, `phone_not_verified`
+- `forbidden`, `unauthorized`, `not_found`, `validation_error`
 
 ---
 
-## 5. Décisions de conception (validées)
+## 5. Décisions de conception validées
 
-| # | Décision | Impact côté front |
+| # | Sujet | Décision |
 |---|---|---|
-| 1 | Multi-tenant DB | Aucun impact UI patient/médecin. Visible uniquement dans le back-office admin/super_admin. |
-| 2 | i18n FR V1 | Mets en place la structure `react-i18next` avec FR par défaut. EN sera ajouté plus tard. |
-| 3 | Stockage médias hybride (R2 + Cloudinary) | Upload via URL signée demandée au backend (`POST /media/upload-url`). Jamais d'upload direct sans signature. |
-| 4 | Validation médecin par admin humain | Médecin avec statut `pending` → écran "En cours de vérification" non bloquant. Statut `rejected` → écran rejet + bouton re-soumission. |
-| 5 | Consentement RGPD granulaire | **Modale obligatoire** quand patient crée une relation avec un médecin (RDV, premier message). Cases à cocher pour scope. Voir Workflow 3 dans `03-workflows.md`. |
-| 6 | Multi-tenant UX Option A | Pas de self-service "créer un cabinet" pour médecin. Médecin solo reste solo. Médecin invité par un centre rejoint via lien token. |
-| 7 | 2 apps front séparées | Tu construis 2 projets distincts (voir section 2). |
-| 8 | Super_admin avec 2FA TOTP | L'app `ops` exige TOTP au login (pas SMS). Utilise `otplib` ou équivalent côté front pour la partie UI du setup QR code. |
+| 1 | Multi-tenant | Transparent côté UI patient/médecin solo, visible dans le back-office admin |
+| 2 | i18n | FR par défaut V1, EN structurellement prêt |
+| 3 | Stockage médias | R2 (vidéos/docs privés) + Cloudinary (avatars) en V2. V1 = local + URL signées HMAC. |
+| 4 | Validation médecin | Admin humain V1, dossier complet, re-soumission possible |
+| 5 | Consentement RGPD | **Modale obligatoire** quand le patient assigne un médecin référent ou demande un RDV. Cases granulaires : `rehabSessions`, `treatments`, `diseases`, `vrDetails`, `messages` |
+| 6 | Multi-tenant UX | Centres/ONG créés uniquement par super_admin. Médecins invités via lien token. |
+| 7 | Front | 2 apps séparées (publique + ops) |
+| 8 | Super_admin | Bootstrap via script CLI + 2FA TOTP prévu |
+| 9 | **Modèle économique** | **V1 = patient gratuit, pas de paiement intégré**. Kill-switch `PAYMENT_ENFORCEMENT_ENABLED=false` désactive tous les checks de plan. V2 = marketplace + B2B2C + commission. |
 
 ---
 
-## 6. Workflows à respecter strictement
+## 6. Workflows critiques
 
-Lire le document **`03-workflows.md`** joint, en particulier :
+Lire **`docs/03-workflows.md`** + nouvelles spécificités V1 :
 
-- **Workflow 1** — Inscription patient avec OTP SMS (écran de saisie code 6 chiffres après register)
-- **Workflow 2** — Inscription médecin : statut `incomplete_profile` → `pending` → `verified`/`rejected`. **Le médecin est bloqué hors de `/doctor/dashboard` tant que statut ≠ `verified`.** Le front honore `auth/me` → `redirect` qui indique où aller.
-- **Workflow 3** — Consentement RGPD : modale obligatoire avec cases à cocher granulaires.
-- **Workflow 4** — SafetyGate : avant chaque session de rééducation, appel `POST /rehab/safety-check`. Si `decision=block` → modale bloquante + suggestions alternatives. Si `decision=warn` → modale d'avertissement avec confirmation explicite.
+### Workflow 1 — Inscription patient
+1. `POST /auth/register` (role=patient)
+2. OTP SMS reçu (en dev : visible dans la réponse `devOtp` + logs backend)
+3. `POST /auth/verify-phone` → tokens
+4. `/auth/me` → `redirect: "patient_dashboard"`
+
+### Workflow 2 — Inscription médecin + validation
+1. `POST /auth/register` (role=medecin) → statut `incomplete_profile`
+2. `POST /doctor/profile` (compléter)
+3. `POST /doctor/documents` x2 (license + id_card obligatoires)
+4. `POST /doctor/profile/submit` → statut `pending`
+5. Admin valide → notif → statut `verified` → accès dashboard
+
+### Workflow 3 — Consentement RGPD (déclenché automatiquement)
+Quand le patient **assigne un médecin référent** (`PUT /users/me/referring-doctor`) :
+- Backend crée auto un consent `pending` avec scope tout false
+- **Le front DOIT afficher une modale immédiatement** :
+  ```
+  ┌────────────────────────────────────────────┐
+  │  Que souhaitez-vous partager avec Dr X ?  │
+  │                                            │
+  │  ☐ Sessions de rééducation                │
+  │  ☐ Traitements                            │
+  │  ☐ Maladies                               │
+  │  ☐ Données VR détaillées                  │
+  │  ☐ Messagerie                             │
+  │                                            │
+  │  [Refuser tout]    [Valider]              │
+  └────────────────────────────────────────────┘
+  ```
+- Au clic : `POST /consents/with-doctor/:doctorId { scope: {...} }`
+- Sans ce consent, **les autres features patient-médecin ne marchent pas** :
+  - Pas de messagerie (`scope.messages` requis)
+  - Pas de soumission de session au médecin (`scope.rehabSessions` requis)
+  - Le médecin ne voit pas les données du patient
+
+### Workflow 4 — Rééducation avec SafetyGate
+Avant chaque session :
+1. (Optionnel) `POST /rehab/safety-check { exerciseId }` → vérifie sans démarrer
+2. `POST /rehab/sessions { exerciseId, diseaseId, ... }` → le SafetyGate est **ré-évalué côté serveur**
+3. Si bloqué → `409 safety_gate_blocked` avec `alternativeExerciseIds[]`
+4. Sinon → session démarrée
+5. À la fin : `POST /rehab/sessions/:id/complete` avec ressentis (douleur, fatigue, satisfaction, question médecin)
+6. **Si insatisfait** : `POST /rehab/sessions/:id/retry` → max 3/jour/exercice
+7. **Soumission au médecin** (optionnelle) : `POST /rehab/sessions/:id/submit-to-doctor` (nécessite consent.rehabSessions)
+8. **Auto-soumission** déclenchée si douleur ≥8, 2 abandons consécutifs, question patient explicite
+
+### Workflow 5 — Programme par étapes débloquables (Duolingo médical)
+- `GET /rehab/programs?diseaseId=...` → mes programmes
+- `GET /rehab/programs/:id/progress` → étapes avec `isUnlocked`/`isComplete`/`percentage` → **affiche un parcours visuel** comme Duolingo
+
+### Workflow 6 — Vidéo enregistrée par patient
+1. Patient termine sa session
+2. (Optionnel) `POST /rehab/sessions/:id/video` (multipart, MP4/WebM, max 50 Mo)
+3. (Optionnel) `POST /rehab/sessions/:id/submit-to-doctor` → médecin reçoit
+4. Médecin : `GET /doctor/sessions/pending-review` (triée par priorité urgent/important/standard)
+5. Médecin : `GET /doctor/sessions/:id/video/url` → URL signée 10 min
+6. Médecin : `POST /doctor/sessions/:id/verdict { status, comment, nextRecommendation }`
+7. Patient reçoit notif "Votre médecin a examiné votre session"
 
 ---
 
-## 7. Exigences UX/UI (CDC section 5)
+## 7. Modules backend disponibles (22)
+
+| Module | Endpoints | Rôle cible |
+|---|---|---|
+| `Auth` | register, verify-phone, login, refresh, logout, me, password-reset | Tous |
+| `Users` | me (CRUD), language, avatar, referring-doctor | Tous |
+| `Organizations` | me, members, invitations (admin centre) | Admin / Médecin |
+| `Doctors` | profile, documents, submit, patients/:id/summary | Médecin |
+| `Diseases` | catalogue + search (avec ICD-11) | Tous |
+| `PatientDiseases` | mes maladies | Patient |
+| `Medications` | search + détail + narrative IA en FR | Tous |
+| `Treatments` | mes traitements + logs prises | Patient |
+| `Rehab` (Exercises, Programs, Sessions) | catalogue, safety-check, sessions, retry, video, submit-to-doctor | Patient |
+| `Doctor inbox` (`/doctor/sessions/...`) | pending-review, verdict | Médecin |
+| `Appointments` | RDV avec disponibilités, rappels auto | Patient / Médecin |
+| `Messaging` | threads, messages, gating consent | Patient / Médecin |
+| `Notifications` | liste, unread-count, mark-read | Tous |
+| `Coach` | messages IA (boîte personnelle) | Patient |
+| `Consents` | grant/revoke par scope, mes consents | Patient / Médecin |
+| `Analytics` | dashboards patient/doctor/org/platform | Selon rôle |
+| `Plans` | catalogue public + mon plan | Tous |
+| `Admin` | doctors validation, catalog activation | Admin / Super_admin |
+| `SuperAdmin` | organizations CRUD, invitations | Super_admin |
+| `Storage` | URL signée locale (V1) | Interne |
+| `Health` | healthcheck | Public |
+
+---
+
+## 8. Exigences UX/UI (CDC + ajouts produit)
 
 ### Responsive obligatoire
-Chaque composant pensé **mobile d'abord**. Aucun écran ne doit déborder horizontalement sur mobile. Tester systématiquement sur 375px (iPhone SE) et 1440px (desktop).
+Mobile d'abord. Tester systématiquement 375px (iPhone SE) et 1440px (desktop).
 
-### Page Auth (CDC priorité P0)
-- Une seule route `/auth` avec `?mode=login` ou `?mode=register`.
-- Desktop : split screen 50/50. Panneau vert en dégradé à gauche avec texte + bouton "Passer à inscription/connexion". Formulaire blanc avec ombre douce à droite.
-- Mobile : une seule colonne, panneau vert caché, formulaire prioritaire, lien texte de bascule en bas.
-- Boutons depuis landing : `/auth?mode=login` ou `/auth?mode=register` ouvrent directement le bon formulaire.
+### Page Auth
+- Route `/auth?mode=login|register`
+- Desktop : split screen 50/50 (panneau vert + formulaire)
+- Mobile : une colonne, formulaire prioritaire
 
-### Champs register
-Ordre imposé : `nom`, `prenom`, `pays` (sélecteur liste internationale), `indicatif` (auto selon pays), `telephone` (numéro local), `email` (optionnel), `ville`, `motDePasse`, `RoleSelector` (patient/medecin).
+### Champs register (ordre imposé CDC)
+`nom`, `prenom`, `pays`, `indicatif`, `telephone`, `email` (optionnel), `ville`, `motDePasse`, `RoleSelector`
 
 ### États UI obligatoires
-Chaque écran doit gérer `loading`, `success`, `error`, `empty`. Messages humains en français, sans jargon technique.
+Chaque écran : `loading` / `success` / `error` / `empty`. Messages humains en FR, sans jargon.
 
 ### Design system
-- Couleur primaire : **vert** (cohérent avec branding santé).
-- Bordures arrondies douces.
-- Ombres légères.
-- Police lisible, contrastes WCAG AA minimum.
+- Couleur primaire : vert (santé)
+- Bordures arrondies douces
+- Ombres légères
+- Contrastes WCAG AA min
+
+### Spécificités V1 ajoutées
+
+#### Coach IA (boîte de messages)
+- `GET /coach/messages` retourne des messages bienveillants générés par IA
+- Badge `unacknowledged-count` (= notifs non lues)
+- Au clic : `POST /coach/messages/:id/acknowledge`
+
+#### Module rééducation
+- Avatar/vidéo qui montre le geste (en V1 : que des instructions textuelles)
+- Bouton "Activer ma caméra" optionnel pour enregistrer
+- Auto-évaluation après session :
+  - **Satisfaction** émoji 😊/😐/😞
+  - Douleur 0-10, Fatigue 0-10, Satisfaction 0-10
+  - Difficulté (easy/medium/hard)
+  - Reproduction (yes/partial/no)
+  - Question optionnelle pour médecin
+- Si "😞 Non, je veux refaire" → `POST .../retry`
+
+#### Espace médecin
+- Inbox de sessions soumises **triée par priorité visuelle** :
+  - 🔴 urgent (douleur ≥8, abandons)
+  - 🟠 important (question patient, difficulté hard)
+  - 🟢 standard
+- Player vidéo pour visionner
+- Formulaire de verdict + commentaire
 
 ---
 
-## 8. Méthodologie SCOMM
+## 9. Méthodologie SCOMM
 
-Le projet suit SCOMM Agile : **Spécification → Conception → Organisation → Mise en œuvre → Maintenance**.
+Spécification → Conception → Organisation → Mise en œuvre → Maintenance.
 
-Pour chaque fonctionnalité :
-1. Lire la spec dans `03-workflows.md` ou le contrat OpenAPI.
-2. Valider visuellement (responsive, accessibilité, états UI).
-3. Tester manuellement le parcours utilisateur.
-4. Aucune erreur console.
-5. Definition of Done = responsive ✓ états UI ✓ compatible DTO backend ✓ pas d'erreur console ✓.
-
----
-
-## 9. Sprints priorisés (alignés avec le backend)
-
-| Sprint | Périmètre front | Endpoints back disponibles |
-|---|---|---|
-| 1 | Landing, /auth (login + register + OTP) | `/auth/register`, `/auth/verify-phone`, `/auth/login`, `/auth/refresh`, `/auth/me` |
-| 2 | Onboarding médecin, écrans statut, back-office admin médecin | `/doctor/profile`, `/doctor/documents`, `/doctor/profile/submit`, `/admin/doctors/*` |
-| 3 | Dashboard patient : maladies + traitements | `/diseases`, `/patient-diseases`, `/medications/search`, `/treatments` |
-| 4 | Module rééducation : exercices, sessions, VR, SafetyGate | `/rehab/exercises`, `/rehab/safety-check`, `/rehab/sessions`, `/rehab/programs` |
-| 5 | RDV, consentement RGPD, dashboard médecin (patients) | `/consents/*`, `/appointments/*`, `/doctor/patients/*` |
-| 6 | Messagerie, notifications, advice messages | `/messaging/*`, `/notifications`, `/advice-messages` |
-| 7 | Analytics dashboards patient/médecin, plans SaaS | `/analytics/patient`, `/analytics/doctor`, `/plans` |
-| 8 | App `ops` super_admin (login 2FA + CRUD orgs) | `/super-admin/*` |
+**Definition of Done frontend** :
+- ✅ Responsive vérifié (375/1440)
+- ✅ États UI gérés (loading/error/empty)
+- ✅ Pas d'erreur console
+- ✅ Compatible avec les DTO backend (types depuis OpenAPI)
+- ✅ Accessibility AA (contraste, navigation clavier)
 
 ---
 
 ## 10. Configuration de démarrage
 
-### Variables d'env (.env)
+### Variables d'env (`.env`)
 ```
-VITE_API_URL=http://localhost:3000/v1
+VITE_API_URL=http://localhost:3000
 VITE_ENV=development
 ```
 
 ### CORS
-Le backend autorise par défaut `http://localhost:5173` (Vite dev) et `https://ai-sante.vercel.app`. Si tu utilises un autre port, dis-le pour qu'on ajuste le backend.
-
-### Coordination avec le backend
-- **Quand tu as besoin d'un nouvel endpoint** : décris-le clairement (méthode, URL, payload, réponse attendue) → le backend l'ajoute dans l'OpenAPI puis l'implémente.
-- **Quand tu trouves une incohérence** : signale-la, on corrige l'OpenAPI (source de vérité) avant tout code.
-- **Ne JAMAIS deviner un payload backend** : si l'OpenAPI n'est pas clair, demande clarification.
+Le backend autorise par défaut `http://localhost:5173`. Si autre port, demander.
 
 ---
 
 ## 11. Principes éthiques non-négociables
 
-1. **Aucun écran ne doit afficher un diagnostic médical automatique.** Les messages sont des "tendances", "alertes", "conseils de prudence" — jamais "vous avez X" ou "vous êtes guéri".
-2. **Affichage RGPD transparent** : le patient doit toujours savoir ce qu'il partage et avec qui. Le médecin doit savoir ce à quoi il a accès (badge "Données limitées par consentement" si scope partiel).
-3. **Pas de tracking analytics tiers** sur les écrans contenant des données médicales (Google Analytics autorisé uniquement sur landing + auth, jamais dashboards).
+1. **Aucun diagnostic médical automatique affiché.** Les messages sont des "tendances", "conseils prudents".
+2. **Affichage RGPD transparent** : le patient sait toujours ce qu'il partage.
+3. **Pas de tracking analytics tiers** sur les écrans contenant des données médicales.
+4. **Disclaimer obligatoire** sur les notices médicaments : "Source : openFDA. Consultez votre médecin."
 
 ---
 
-## 12. Fichiers fournis avec ce brief
+## 12. Fichiers fournis
 
-1. **`README.md`** — Doc d'index générale du projet
-2. **`01-mongodb-schema.md`** — Schéma DB (utile pour comprendre les relations, pas pour coder le front directement)
-3. **`02-openapi.yaml`** — **TON CONTRAT, à consulter en permanence**
-4. **`03-workflows.md`** — Parcours métier détaillés
-5. **`BRIEF-FOR-CODEX.md`** — Ce document
+1. **`README.md`** — Vue d'ensemble du projet
+2. **`01-mongodb-schema.md`** — Schéma DB (référence)
+3. **`02-openapi.json`** — **Contrat API, source de vérité — à consommer**
+4. **`02-openapi.yaml`** — Même chose lisible humain
+5. **`03-workflows.md`** — Parcours métier
+6. **`AUDIT-V1.md`** — Rapport d'audit qualité backend
+7. **`BRIEF-FOR-CODEX.md`** — Ce document
 
 ---
 
 ## 13. Première action attendue de toi
 
-1. **Lis intégralement** le `README.md`, ce brief, et `02-openapi.yaml`.
-2. **Confirme** que tu as bien compris l'architecture (2 apps séparées, OpenAPI comme source de vérité, multi-tenant transparent, consentement RGPD obligatoire).
-3. **Propose un plan de Sprint 1** : structure de projet React proposée, dépendances à installer, premiers écrans à livrer (landing + /auth + OTP).
-4. **Pose toutes tes questions** avant d'écrire la moindre ligne de code.
+1. **Lis intégralement** ce brief + `02-openapi.json`
+2. **Confirme** ta compréhension de l'architecture (2 apps séparées, OpenAPI comme source de vérité, multi-tenant transparent, consentement RGPD obligatoire au flow référent)
+3. **Propose un Sprint 1 front** : structure projet React, dépendances, premiers écrans (landing + /auth + OTP)
+4. **Pose toutes tes questions** avant d'écrire la moindre ligne de code
 
-Bonne route. Le backend est prêt à t'appuyer dès que tu commences.
+Backend prêt à appuyer. Bonne route.
 
-— Brief rédigé par Claude (équipe backend), validé par Cedrick (porteur projet).
+— Brief mis à jour le 2026-05-16, après audit qualité V1 complet

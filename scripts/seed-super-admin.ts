@@ -17,12 +17,34 @@
  *   - AuditLog 'super_admin.bootstrap' enregistré
  */
 import * as bcrypt from 'bcrypt';
-import * as dotenv from 'dotenv';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { authenticator } from 'otplib';
 import * as qrcode from 'qrcode';
 import mongoose from 'mongoose';
 
-dotenv.config();
+// Charge .env manuellement (parser minimaliste, indépendant de la lib `dotenv`).
+loadEnvFile();
+function loadEnvFile() {
+  const envPath = path.resolve(process.cwd(), '.env');
+  if (!fs.existsSync(envPath)) return;
+  const content = fs.readFileSync(envPath, 'utf8');
+  for (const line of content.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const eq = trimmed.indexOf('=');
+    if (eq === -1) continue;
+    const key = trimmed.slice(0, eq).trim();
+    let val = trimmed.slice(eq + 1).trim();
+    if (
+      (val.startsWith('"') && val.endsWith('"')) ||
+      (val.startsWith("'") && val.endsWith("'"))
+    ) {
+      val = val.slice(1, -1);
+    }
+    if (!(key in process.env)) process.env[key] = val;
+  }
+}
 
 interface RequiredEnv {
   MONGO_URI: string;

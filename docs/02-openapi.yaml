@@ -1,1949 +1,2623 @@
-openapi: 3.0.3
-info:
-  title: AI-Sante API
-  version: "1.0.0"
-  description: |
-    API REST du backend AI-Sante (NestJS + MongoDB).
-    Source unique de vérité pour le contrat front/back.
-    Toutes les routes hors `Public` exigent un JWT Bearer.
-servers:
-  - url: https://api.ai-sante.example.com/v1
-    description: Production
-  - url: http://localhost:3000/v1
-    description: Local dev
-
-tags:
-  - name: Auth
-  - name: Users
-  - name: Organizations
-  - name: Doctors
-  - name: Admin
-  - name: SuperAdmin
-  - name: Diseases
-  - name: PatientDiseases
-  - name: Medications
-  - name: Treatments
-  - name: Exercises
-  - name: Rehab
-  - name: Appointments
-  - name: Messaging
-  - name: Consents
-  - name: Notifications
-  - name: Analytics
-  - name: Plans
-  - name: Media
-
-security:
-  - bearerAuth: []
-
+openapi: 3.0.0
 paths:
-  # ─── AUTH ─────────────────────────────────────────────
-  /auth/register:
+  /storage/local:
+    get:
+      operationId: Storage_getLocal
+      summary: Récupère un fichier local via URL signée HMAC (dev).
+      parameters:
+        - name: key
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: exp
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: sig
+          required: true
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ''
+      tags:
+        - Media
+  /notifications:
+    get:
+      operationId: Notifications_list
+      summary: Mes notifications.
+      parameters:
+        - name: unreadOnly
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: limit
+          required: true
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ''
+      tags: &ref_0
+        - Notifications
+      security: &ref_1
+        - bearerAuth: []
+  /notifications/unread-count:
+    get:
+      operationId: Notifications_unreadCount
+      summary: Nombre de notifications non lues (pour le badge).
+      parameters: []
+      responses:
+        '200':
+          description: ''
+      tags: *ref_0
+      security: *ref_1
+  /notifications/{id}/read:
     post:
-      tags: [Auth]
-      summary: Inscription patient ou médecin
-      security: []
+      operationId: Notifications_markRead
+      summary: Marquer une notification comme lue.
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '204':
+          description: ''
+      tags: *ref_0
+      security: *ref_1
+  /notifications/read-all:
+    post:
+      operationId: Notifications_markAllRead
+      summary: Marquer toutes mes notifications comme lues.
+      parameters: []
+      responses:
+        '204':
+          description: ''
+      tags: *ref_0
+      security: *ref_1
+  /consents:
+    get:
+      operationId: Consents_myConsents
+      summary: Mes consentements de partage avec des médecins.
+      parameters: []
+      responses:
+        '200':
+          description: ''
+      tags: &ref_2
+        - Consents
+      security: &ref_3
+        - bearerAuth: []
+  /consents/with-doctor/{doctorId}:
+    post:
+      operationId: Consents_grant
+      summary: >-
+        Définir/mettre à jour le scope de partage avec un médecin. Statut GRANTED si au moins une case true, REVOKED
+        sinon.
+      parameters:
+        - name: doctorId
+          required: true
+          in: path
+          schema:
+            type: string
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/RegisterDto' }
+            schema:
+              $ref: '#/components/schemas/GrantConsentDto'
       responses:
         '201':
-          description: Compte créé, OTP envoyé
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/RegisterResponse' }
-        '400': { $ref: '#/components/responses/ValidationError' }
-        '409': { $ref: '#/components/responses/Conflict' }
-
-  /auth/verify-phone:
-    post:
-      tags: [Auth]
-      summary: Vérification OTP SMS
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [phoneE164, code]
-              properties:
-                phoneE164: { type: string, example: "+22912345678" }
-                code: { type: string, example: "123456" }
+          description: ''
+      tags: *ref_2
+      security: *ref_3
+    delete:
+      operationId: Consents_revoke
+      summary: Révoquer tout partage avec ce médecin.
+      parameters:
+        - name: doctorId
+          required: true
+          in: path
+          schema:
+            type: string
       responses:
-        '200':
-          description: Téléphone vérifié, tokens émis
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/AuthTokens' }
-        '400': { $ref: '#/components/responses/ValidationError' }
-        '410':
-          description: Code expiré ou trop d'essais
-
-  /auth/resend-otp:
-    post:
-      tags: [Auth]
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [phoneE164, purpose]
-              properties:
-                phoneE164: { type: string }
-                purpose:
-                  type: string
-                  enum: [phone_verification, password_reset, 2fa_login]
-      responses:
-        '200': { description: OTP renvoyé }
-        '429': { $ref: '#/components/responses/TooManyRequests' }
-
-  /auth/login:
-    post:
-      tags: [Auth]
-      summary: Connexion par téléphone ou email
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/LoginDto' }
-      responses:
-        '200':
-          description: Tokens émis (ou challenge 2FA)
-          content:
-            application/json:
-              schema:
-                oneOf:
-                  - $ref: '#/components/schemas/AuthTokens'
-                  - $ref: '#/components/schemas/TwoFactorChallenge'
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '403':
-          description: Compte non vérifié ou suspendu
-
-  /auth/refresh:
-    post:
-      tags: [Auth]
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [refreshToken]
-              properties:
-                refreshToken: { type: string }
-      responses:
-        '200':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/AuthTokens' }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-
-  /auth/logout:
-    post:
-      tags: [Auth]
-      responses:
-        '204': { description: Refresh token révoqué }
-
-  /auth/me:
+        '204':
+          description: ''
+      tags: *ref_2
+      security: *ref_3
+  /consents/granted-to-me:
     get:
-      tags: [Auth]
-      summary: Profil + redirection cible selon rôle/statut
+      operationId: Consents_patientsGranted
+      summary: Liste des patients qui m'ont accordé un consentement.
+      parameters: []
       responses:
         '200':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/MeResponse' }
-
-  /auth/password-reset/request:
-    post:
-      tags: [Auth]
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [identifier]
-              properties:
-                identifier: { type: string, description: "Phone E164 ou email" }
-      responses: { '202': { description: Si compte trouvé, OTP envoyé } }
-
-  /auth/password-reset/confirm:
-    post:
-      tags: [Auth]
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [identifier, code, newPassword]
-              properties:
-                identifier: { type: string }
-                code: { type: string }
-                newPassword: { type: string }
-      responses: { '200': { description: Mot de passe changé } }
-
-  # ─── USERS ────────────────────────────────────────────
-  /users/me:
-    patch:
-      tags: [Users]
-      summary: Mise à jour profil courant
-      requestBody:
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/UpdateUserDto' }
+          description: ''
+      tags: *ref_2
+      security: *ref_3
+  /plans:
+    get:
+      operationId: Plans_listPlans
+      summary: Catalogue public des plans SaaS.
+      parameters: []
       responses:
         '200':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/User' }
-
-  /users/me/language:
-    put:
-      tags: [Users]
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [language]
-              properties:
-                language: { type: string, example: "fr" }
-      responses: { '204': {} }
-
-  /users/me/avatar:
-    post:
-      tags: [Users]
-      summary: Upload avatar (Cloudinary)
-      requestBody:
-        content:
-          multipart/form-data:
-            schema:
-              type: object
-              properties:
-                file: { type: string, format: binary }
+          description: ''
+      tags: &ref_4
+        - Plans
+  /organizations/me/plan:
+    get:
+      operationId: Plans_myPlan
+      summary: Plan SaaS de mon organisation courante.
+      parameters: []
       responses:
         '200':
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  avatarUrl: { type: string }
-
-  # ─── ORGANIZATIONS ────────────────────────────────────
-  # V1 (Option A) :
-  # - Les organisations 'personal' sont créées auto au register, invisibles côté UX.
-  # - Les organisations clinic/ngo/hospital sont créées UNIQUEMENT par super_admin.
-  # - Self-service cabinet médecin et code d'invitation patient = V2.
+          description: ''
+      tags: *ref_4
+      security:
+        - bearerAuth: []
   /organizations/me:
     get:
-      tags: [Organizations]
-      summary: Mon organisation courante (utile uniquement si non-personal)
+      operationId: Organizations_me
+      summary: Mon organisation courante (utile uniquement si non-personal).
+      parameters: []
       responses:
         '200':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Organization' }
+          description: ''
+      tags:
+        - Organizations
+      security:
+        - bearerAuth: []
     patch:
-      tags: [Organizations]
-      summary: Mise à jour org (admin/owner d'un centre/ONG/hôpital uniquement)
+      operationId: OrgAdmin_update
+      summary: Mise à jour de mon organisation (admin de centre/ONG/hôpital uniquement).
+      parameters: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                name: { type: string }
-                city: { type: string }
-                settings:
-                  type: object
-                  properties:
-                    defaultLanguage: { type: string }
-                    timezone: { type: string }
-                    logoUrl: { type: string }
-                    primaryColor: { type: string }
+              $ref: '#/components/schemas/UpdateOrganizationDto'
       responses:
         '200':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Organization' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-
-  /organizations/me/members:
-    get:
-      tags: [Organizations]
-      summary: Liste des membres de mon organisation (admin/owner uniquement)
-      parameters:
-        - { name: role, in: query, schema: { type: string } }
-        - $ref: '#/components/parameters/Page'
-        - $ref: '#/components/parameters/Limit'
-      responses:
-        '200':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/PaginatedUsers' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-
-  /organizations/me/members/{userId}:
-    delete:
-      tags: [Organizations]
-      summary: Retirer un membre (admin/owner — le membre repasse en `personal`)
-      parameters:
-        - { name: userId, in: path, required: true, schema: { type: string } }
-      responses:
-        '204': {}
-        '403': { $ref: '#/components/responses/Forbidden' }
-
-  /organizations/me/invitations:
-    get:
-      tags: [Organizations]
-      summary: Liste des invitations en cours (admin/owner)
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                type: array
-                items: { $ref: '#/components/schemas/OrganizationInvitation' }
-    post:
-      tags: [Organizations]
-      summary: Inviter un médecin à rejoindre l'org (admin/owner)
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [targetRole]
-              properties:
-                targetEmail: { type: string, format: email }
-                targetPhoneE164: { type: string }
-                targetRole: { type: string, enum: [medecin] }
-      responses:
-        '201':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/OrganizationInvitation' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-
-  /organizations/me/invitations/{id}:
-    delete:
-      tags: [Organizations]
-      summary: Annuler une invitation
-      parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
-      responses: { '204': {} }
-
-  /organizations/invitations/accept:
-    post:
-      tags: [Organizations]
-      summary: Accepter une invitation (par token reçu par email/SMS)
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [token]
-              properties:
-                token: { type: string }
-      responses:
-        '200':
-          description: User déplacé dans la nouvelle organisation
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Organization' }
-        '410':
-          description: Invitation expirée ou déjà utilisée
-
-  /organizations/me/analytics:
-    get:
-      tags: [Organizations]
-      summary: Statistiques de mon organisation (admin/owner)
-      parameters:
-        - { name: period, in: query, schema: { type: string, enum: [week, month, quarter, year] } }
-      responses:
-        '200':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/OrganizationAnalytics' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-
-  # ─── SUPER ADMIN (gestion des organisations) ──────────
+          description: ''
+      tags: &ref_7
+        - Organizations
+      security: &ref_8
+        - bearerAuth: []
   /super-admin/organizations:
     get:
-      tags: [SuperAdmin]
+      operationId: SuperAdminOrganizations_list
+      summary: Liste paginée des organisations.
       parameters:
-        - { name: type, in: query, schema: { type: string, enum: [personal, clinic, ngo, hospital] } }
-        - { name: country, in: query, schema: { type: string } }
-        - { name: q, in: query, schema: { type: string } }
-        - $ref: '#/components/parameters/Page'
-        - $ref: '#/components/parameters/Limit'
+        - name: type
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: country
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: q
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: page
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: limit
+          required: true
+          in: query
+          schema:
+            type: string
       responses:
         '200':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/PaginatedOrganizations' }
+          description: ''
+      tags: &ref_5
+        - SuperAdmin
+      security: &ref_6
+        - bearerAuth: []
     post:
-      tags: [SuperAdmin]
-      summary: Créer une organisation (centre/ONG/hôpital) + son admin
+      operationId: SuperAdminOrganizations_create
+      summary: Créer une organisation (centre/ONG/hôpital) + son compte admin initial.
+      parameters: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              type: object
-              required: [type, name, country, city, plan, adminFirstName, adminLastName, adminPhoneE164]
-              properties:
-                type: { type: string, enum: [clinic, ngo, hospital] }
-                name: { type: string }
-                slug: { type: string }
-                country: { type: string }
-                city: { type: string }
-                plan: { type: string, enum: [centre, pro_medecin] }
-                planExpiresAt: { type: string, format: date-time }
-                adminFirstName: { type: string }
-                adminLastName: { type: string }
-                adminPhoneE164: { type: string }
-                adminEmail: { type: string, format: email }
-                settings:
-                  type: object
+              $ref: '#/components/schemas/CreateOrganizationDto'
       responses:
         '201':
-          description: Organisation et compte admin créés, OTP envoyé à l'admin
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  organization: { $ref: '#/components/schemas/Organization' }
-                  adminUser: { $ref: '#/components/schemas/User' }
-
+          description: ''
+      tags: *ref_5
+      security: *ref_6
   /super-admin/organizations/{id}:
     get:
-      tags: [SuperAdmin]
+      operationId: SuperAdminOrganizations_findOne
+      summary: Détail d'une organisation.
       parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
       responses:
         '200':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Organization' }
+          description: ''
+      tags: *ref_5
+      security: *ref_6
     patch:
-      tags: [SuperAdmin]
+      operationId: SuperAdminOrganizations_update
+      summary: Mise à jour (name, city, plan, isActive). Pour suspendre, utiliser /suspend.
       parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                name: { type: string }
-                plan: { type: string }
-                planExpiresAt: { type: string, format: date-time }
-                isActive: { type: boolean }
+              $ref: '#/components/schemas/UpdateOrganizationDto'
       responses:
         '200':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Organization' }
-
+          description: ''
+      tags: *ref_5
+      security: *ref_6
   /super-admin/organizations/{id}/suspend:
     post:
-      tags: [SuperAdmin]
+      operationId: SuperAdminOrganizations_suspend
+      summary: Suspendre une organisation (avec motif).
       parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                reason: { type: string }
-      responses: { '204': {} }
-
+              $ref: '#/components/schemas/SuspendOrganizationDto'
+      responses:
+        '201':
+          description: ''
+      tags: *ref_5
+      security: *ref_6
   /super-admin/organizations/{id}/members:
     get:
-      tags: [SuperAdmin]
+      operationId: SuperAdminOrganizations_members
+      summary: Membres d'une organisation.
       parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
-        - $ref: '#/components/parameters/Page'
-        - $ref: '#/components/parameters/Limit'
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: page
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: limit
+          required: true
+          in: query
+          schema:
+            type: string
       responses:
         '200':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/PaginatedUsers' }
-
-  # ─── DOCTORS ──────────────────────────────────────────
-  /doctor/profile:
+          description: ''
+      tags: *ref_5
+      security: *ref_6
+  /super-admin/organizations/{id}/invitations:
     get:
-      tags: [Doctors]
-      summary: Profil pro du médecin courant
+      operationId: SuperAdminOrganizations_listInvitations
+      summary: Invitations en cours pour cette organisation.
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
       responses:
         '200':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/DoctorProfile' }
+          description: ''
+      tags: *ref_5
+      security: *ref_6
     post:
-      tags: [Doctors]
-      summary: Complète/met à jour le profil pro
+      operationId: SuperAdminOrganizations_createInvitation
+      summary: Créer une invitation pour un médecin.
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
       requestBody:
+        required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/DoctorProfileDto' }
+            schema:
+              $ref: '#/components/schemas/CreateInvitationDto'
+      responses:
+        '201':
+          description: ''
+      tags: *ref_5
+      security: *ref_6
+  /super-admin/organizations/{id}/invitations/{invitationId}:
+    delete:
+      operationId: SuperAdminOrganizations_cancelInvitation
+      summary: Annuler une invitation.
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: invitationId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '204':
+          description: ''
+      tags: *ref_5
+      security: *ref_6
+  /organizations/me/members:
+    get:
+      operationId: OrgAdmin_members
+      summary: Membres de mon organisation.
+      parameters:
+        - name: page
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: limit
+          required: true
+          in: query
+          schema:
+            type: string
       responses:
         '200':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/DoctorProfile' }
-
+          description: ''
+      tags: *ref_7
+      security: *ref_8
+  /organizations/me/invitations:
+    get:
+      operationId: OrgAdmin_listInvitations
+      summary: Invitations en cours pour mon organisation.
+      parameters: []
+      responses:
+        '200':
+          description: ''
+      tags: *ref_7
+      security: *ref_8
+    post:
+      operationId: OrgAdmin_createInvitation
+      summary: Inviter un médecin à rejoindre mon organisation. Retourne le token à transmettre.
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateInvitationDto'
+      responses:
+        '201':
+          description: ''
+      tags: *ref_7
+      security: *ref_8
+  /organizations/me/invitations/{invitationId}:
+    delete:
+      operationId: OrgAdmin_cancelInvitation
+      summary: Annuler une invitation.
+      parameters:
+        - name: invitationId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '204':
+          description: ''
+      tags: *ref_7
+      security: *ref_8
+  /organizations/invitations/accept:
+    post:
+      operationId: InvitationAcceptance_accept
+      summary: Accepter une invitation (médecin connecté). Migre l'utilisateur dans la nouvelle organisation.
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AcceptInvitationDto'
+      responses:
+        '201':
+          description: ''
+      tags:
+        - Organizations
+      security:
+        - bearerAuth: []
+  /users/me:
+    get:
+      operationId: Users_me
+      summary: Profil de l’utilisateur courant.
+      parameters: []
+      responses:
+        '200':
+          description: ''
+      tags: &ref_9
+        - Users
+      security: &ref_10
+        - bearerAuth: []
+    patch:
+      operationId: Users_update
+      summary: Mise à jour du profil courant.
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateUserDto'
+      responses:
+        '200':
+          description: ''
+      tags: *ref_9
+      security: *ref_10
+  /users/me/language:
+    put:
+      operationId: Users_setLanguage
+      summary: Changement de langue préférée.
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateLanguageDto'
+      responses:
+        '204':
+          description: ''
+      tags: *ref_9
+      security: *ref_10
+  /users/me/referring-doctor:
+    put:
+      operationId: Users_setReferringDoctor
+      summary: >-
+        Assigne ou retire mon médecin référent. Crée automatiquement un consent en statut PENDING (le patient doit
+        ensuite définir le scope via /consents/with-doctor/:doctorId).
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetReferringDoctorDto'
+      responses:
+        '200':
+          description: ''
+      tags: *ref_9
+      security: *ref_10
+  /doctor/profile:
+    get:
+      operationId: Doctors_getProfile
+      summary: Profil pro du médecin courant.
+      parameters: []
+      responses:
+        '200':
+          description: ''
+      tags: &ref_11
+        - Doctors
+      security: &ref_12
+        - bearerAuth: []
+    post:
+      operationId: Doctors_upsertProfile
+      summary: Crée/met à jour le profil pro.
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DoctorProfileDto'
+      responses:
+        '201':
+          description: ''
+      tags: *ref_11
+      security: *ref_12
   /doctor/profile/submit:
     post:
-      tags: [Doctors]
-      summary: Soumet le profil pour validation (incomplete → pending)
+      operationId: Doctors_submit
+      summary: Soumet le profil pour validation (incomplete → pending).
+      parameters: []
       responses:
-        '200': { description: Statut passé à pending }
-        '400':
-          description: Profil incomplet ou documents manquants
-
+        '201':
+          description: ''
+      tags: *ref_11
+      security: *ref_12
   /doctor/documents:
+    get:
+      operationId: Doctors_listDocs
+      summary: Liste mes documents.
+      parameters: []
+      responses:
+        '200':
+          description: ''
+      tags: *ref_11
+      security: *ref_12
     post:
-      tags: [Doctors]
-      summary: Upload d'un document justificatif (R2 privé)
+      operationId: Doctors_uploadDoc
+      summary: Upload d’un document justificatif (PDF/image).
+      parameters: []
       requestBody:
+        required: true
         content:
           multipart/form-data:
             schema:
               type: object
-              required: [type, file]
+              required:
+                - type
+                - file
               properties:
                 type:
                   type: string
-                  enum: [license, diploma, id_card, other]
-                file: { type: string, format: binary }
+                  enum:
+                    - license
+                    - diploma
+                    - id_card
+                    - other
+                file:
+                  type: string
+                  format: binary
       responses:
         '201':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/DoctorDocument' }
-    get:
-      tags: [Doctors]
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                type: array
-                items: { $ref: '#/components/schemas/DoctorDocument' }
-
-  /doctor/patients:
-    get:
-      tags: [Doctors]
-      summary: Liste des patients suivis (avec consentement granted)
-      parameters:
-        - $ref: '#/components/parameters/Page'
-        - $ref: '#/components/parameters/Limit'
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PaginatedPatients'
-
+          description: ''
+      tags: *ref_11
+      security: *ref_12
   /doctor/patients/{patientId}/summary:
     get:
-      tags: [Doctors]
+      operationId: DoctorPatients_summary
+      summary: Fiche patient agrégée (maladies, traitements, sessions récentes), filtrée par scope de consentement.
       parameters:
-        - { name: patientId, in: path, required: true, schema: { type: string } }
+        - name: patientId
+          required: true
+          in: path
+          schema:
+            type: string
       responses:
         '200':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/PatientSummary' }
-        '403':
-          description: Pas de consentement actif
-
-  # ─── ADMIN ────────────────────────────────────────────
+          description: ''
+      tags:
+        - Doctors
+      security:
+        - bearerAuth: []
+  /auth/register:
+    post:
+      operationId: Auth_register
+      summary: Inscription patient ou médecin.
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterDto'
+      responses:
+        '201':
+          description: ''
+      tags: &ref_13
+        - Auth
+  /auth/verify-phone:
+    post:
+      operationId: Auth_verifyPhone
+      summary: Vérification OTP SMS, retourne tokens.
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyPhoneDto'
+      responses:
+        '201':
+          description: ''
+      tags: *ref_13
+  /auth/resend-otp:
+    post:
+      operationId: Auth_resendOtp
+      summary: Renvoi d’un nouvel OTP.
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResendOtpDto'
+      responses:
+        '200':
+          description: ''
+      tags: *ref_13
+  /auth/login:
+    post:
+      operationId: Auth_login
+      summary: Connexion par téléphone (E.164) ou email.
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginDto'
+      responses:
+        '200':
+          description: ''
+      tags: *ref_13
+  /auth/refresh:
+    post:
+      operationId: Auth_refresh
+      summary: Rotation du refresh token.
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshDto'
+      responses:
+        '200':
+          description: ''
+      tags: *ref_13
+  /auth/logout:
+    post:
+      operationId: Auth_logout
+      summary: Révoque le refresh token courant.
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshDto'
+      responses:
+        '204':
+          description: ''
+      tags: *ref_13
+      security:
+        - bearerAuth: []
+  /auth/me:
+    get:
+      operationId: Auth_me
+      summary: Profil + redirection cible.
+      parameters: []
+      responses:
+        '200':
+          description: ''
+      tags: *ref_13
+      security:
+        - bearerAuth: []
   /admin/doctors:
     get:
-      tags: [Admin]
+      operationId: AdminDoctors_list
+      summary: 'Liste les médecins par statut (défaut: pending).'
       parameters:
-        - { name: status, in: query, schema: { type: string, enum: [pending, verified, rejected, suspended] } }
-        - $ref: '#/components/parameters/Page'
-        - $ref: '#/components/parameters/Limit'
+        - name: status
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: page
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: limit
+          required: true
+          in: query
+          schema:
+            type: string
       responses:
         '200':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/PaginatedDoctors' }
-
+          description: ''
+      tags: &ref_14
+        - Admin
+      security: &ref_15
+        - bearerAuth: []
   /admin/doctors/{doctorUserId}:
     get:
-      tags: [Admin]
+      operationId: AdminDoctors_getOne
+      summary: Détail d’un profil médecin (avec user populé).
       parameters:
-        - { name: doctorUserId, in: path, required: true, schema: { type: string } }
+        - name: doctorUserId
+          required: true
+          in: path
+          schema:
+            type: string
       responses:
         '200':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/DoctorProfileWithDocs' }
-
-  /admin/doctors/{doctorUserId}/verify:
-    patch:
-      tags: [Admin]
-      parameters:
-        - { name: doctorUserId, in: path, required: true, schema: { type: string } }
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [decision]
-              properties:
-                decision: { type: string, enum: [verified, rejected, suspended] }
-                rejectionReason: { type: string }
-      responses:
-        '200': { description: Statut médecin mis à jour }
-
+          description: ''
+      tags: *ref_14
+      security: *ref_15
   /admin/doctors/{doctorUserId}/documents/{docId}/url:
     get:
-      tags: [Admin]
-      summary: URL signée temporaire (5 min) pour consulter document
+      operationId: AdminDoctors_getDocUrl
+      summary: URL signée temporaire (5 min) pour consulter un document.
       parameters:
-        - { name: doctorUserId, in: path, required: true, schema: { type: string } }
-        - { name: docId, in: path, required: true, schema: { type: string } }
+        - name: doctorUserId
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: docId
+          required: true
+          in: path
+          schema:
+            type: string
       responses:
         '200':
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  url: { type: string }
-                  expiresAt: { type: string, format: date-time }
-
-  /admin/users:
+          description: ''
+      tags: *ref_14
+      security: *ref_15
+  /admin/doctors/{doctorUserId}/verify:
+    patch:
+      operationId: AdminDoctors_verify
+      summary: Valider / rejeter / suspendre un médecin.
+      parameters:
+        - name: doctorUserId
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyDoctorDto'
+      responses:
+        '200':
+          description: ''
+      tags: *ref_14
+      security: *ref_15
+  /admin/catalog/diseases:
     get:
-      tags: [Admin]
+      operationId: AdminCatalog_listDiseases
+      summary: Liste des maladies (inclus inactives pour validation).
       parameters:
-        - { name: role, in: query, schema: { type: string } }
-        - { name: q, in: query, schema: { type: string } }
-        - $ref: '#/components/parameters/Page'
-        - $ref: '#/components/parameters/Limit'
+        - name: search
+          required: true
+          in: query
+          schema:
+            type: string
       responses:
         '200':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/PaginatedUsers' }
-
-  /admin/audit-logs:
+          description: ''
+      tags: &ref_16
+        - Admin
+      security: &ref_17
+        - bearerAuth: []
+  /admin/catalog/diseases/{id}/activate:
+    patch:
+      operationId: AdminCatalog_activateDisease
+      summary: Activer une maladie pour exposition aux patients.
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ''
+      tags: *ref_16
+      security: *ref_17
+  /admin/catalog/medications/pending:
     get:
-      tags: [Admin]
+      operationId: AdminCatalog_listPendingMeds
+      summary: Médicaments en attente de validation admin.
       parameters:
-        - { name: actorId, in: query, schema: { type: string } }
-        - { name: targetId, in: query, schema: { type: string } }
-        - { name: action, in: query, schema: { type: string } }
-        - { name: from, in: query, schema: { type: string, format: date-time } }
-        - { name: to, in: query, schema: { type: string, format: date-time } }
+        - name: page
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: limit
+          required: true
+          in: query
+          schema:
+            type: string
       responses:
         '200':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/PaginatedAuditLogs' }
-
-  # ─── DISEASES ─────────────────────────────────────────
+          description: ''
+      tags: *ref_16
+      security: *ref_17
+  /admin/catalog/medications/{id}/activate:
+    patch:
+      operationId: AdminCatalog_activateMed
+      summary: Activer un médicament pour exposition aux patients.
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ''
+      tags: *ref_16
+      security: *ref_17
   /diseases:
     get:
-      tags: [Diseases]
+      operationId: Diseases_list
+      summary: Catalogue actif des maladies (curaté + validé).
       parameters:
-        - { name: category, in: query, schema: { type: string } }
-        - { name: lang, in: query, schema: { type: string } }
+        - name: category
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: search
+          required: true
+          in: query
+          schema:
+            type: string
       responses:
         '200':
-          content:
-            application/json:
-              schema:
-                type: array
-                items: { $ref: '#/components/schemas/Disease' }
-
+          description: ''
+      tags: &ref_18
+        - Diseases
+      security: &ref_19
+        - bearerAuth: []
+  /diseases/search:
+    get:
+      operationId: Diseases_search
+      summary: Recherche maladies — combine catalogue local + référentiel OMS ICD-11 (auto-import inactif).
+      parameters:
+        - name: q
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: lang
+          required: true
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ''
+      tags: *ref_18
+      security: *ref_19
   /diseases/{id}:
     get:
-      tags: [Diseases]
+      operationId: Diseases_getOne
+      summary: Détail d’une maladie par id.
       parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
       responses:
         '200':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Disease' }
-
-  # ─── PATIENT DISEASES ─────────────────────────────────
-  /patient-diseases:
-    get:
-      tags: [PatientDiseases]
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                type: array
-                items: { $ref: '#/components/schemas/PatientDisease' }
-    post:
-      tags: [PatientDiseases]
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [diseaseId]
-              properties:
-                diseaseId: { type: string }
-                severity: { type: string }
-                diagnosedAt: { type: string, format: date }
-                notes: { type: string }
-      responses:
-        '201':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/PatientDisease' }
-
-  /patient-diseases/{id}:
-    patch:
-      tags: [PatientDiseases]
-      parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                status: { type: string, enum: [active, paused, resolved] }
-                severity: { type: string }
-                notes: { type: string }
-      responses:
-        '200':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/PatientDisease' }
-    delete:
-      tags: [PatientDiseases]
-      parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
-      responses: { '204': {} }
-
-  # ─── MEDICATIONS / TREATMENTS ─────────────────────────
+          description: ''
+      tags: *ref_18
+      security: *ref_19
   /medications/search:
     get:
-      tags: [Medications]
+      operationId: Medications_search
+      summary: Recherche médicaments — local + OpenFDA (auto-import inactif jusqu’à validation admin).
       parameters:
-        - { name: q, in: query, required: true, schema: { type: string } }
+        - name: q
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: limit
+          required: true
+          in: query
+          schema:
+            type: string
       responses:
         '200':
-          content:
-            application/json:
-              schema:
-                type: array
-                items: { $ref: '#/components/schemas/Medication' }
-
+          description: ''
+      tags: &ref_20
+        - Medications
+      security: &ref_21
+        - bearerAuth: []
+  /medications/{id}/narrative:
+    get:
+      operationId: Medications_getNarrative
+      summary: Reformulation IA en français accessible (générée à la demande, mise en cache).
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: refresh
+          required: true
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ''
+      tags: *ref_20
+      security: *ref_21
+  /medications/{id}:
+    get:
+      operationId: Medications_getOne
+      summary: Détail d’un médicament.
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ''
+      tags: *ref_20
+      security: *ref_21
+  /patient-diseases:
+    get:
+      operationId: PatientDiseases_list
+      summary: Mes maladies actives/passées.
+      parameters: []
+      responses:
+        '200':
+          description: ''
+      tags: &ref_22
+        - PatientDiseases
+      security: &ref_23
+        - bearerAuth: []
+    post:
+      operationId: PatientDiseases_add
+      summary: Activer le suivi d’une maladie sur mon profil.
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddPatientDiseaseDto'
+      responses:
+        '201':
+          description: ''
+      tags: *ref_22
+      security: *ref_23
+  /patient-diseases/{id}:
+    patch:
+      operationId: PatientDiseases_update
+      summary: Mise à jour de ce suivi (statut, sévérité, notes).
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePatientDiseaseDto'
+      responses:
+        '200':
+          description: ''
+      tags: *ref_22
+      security: *ref_23
+    delete:
+      operationId: PatientDiseases_remove
+      summary: Retirer ce suivi.
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '204':
+          description: ''
+      tags: *ref_22
+      security: *ref_23
   /treatments:
     get:
-      tags: [Treatments]
+      operationId: Treatments_list
+      summary: Mes traitements actifs.
+      parameters: []
       responses:
         '200':
-          content:
-            application/json:
-              schema:
-                type: array
-                items: { $ref: '#/components/schemas/Treatment' }
+          description: ''
+      tags: &ref_24
+        - Treatments
+      security: &ref_25
+        - bearerAuth: []
     post:
-      tags: [Treatments]
+      operationId: Treatments_create
+      summary: Ajouter un traitement à mon profil.
+      parameters: []
       requestBody:
+        required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/TreatmentDto' }
+            schema:
+              $ref: '#/components/schemas/CreateTreatmentDto'
       responses:
         '201':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Treatment' }
-
-  /treatments/{id}:
-    patch:
-      tags: [Treatments]
+          description: ''
+      tags: *ref_24
+      security: *ref_25
+  /treatments/logs:
+    get:
+      operationId: Treatments_listLogs
+      summary: Historique de mes prises de médicaments.
       parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
-      requestBody:
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/TreatmentDto' }
+        - name: treatmentId
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: from
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: to
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: limit
+          required: true
+          in: query
+          schema:
+            type: string
       responses:
         '200':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Treatment' }
-    delete:
-      tags: [Treatments]
+          description: ''
+      tags: *ref_24
+      security: *ref_25
+  /treatments/{id}:
+    get:
+      operationId: Treatments_findOne
+      summary: Détail d’un traitement.
       parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
-      responses: { '204': {} }
-
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ''
+      tags: *ref_24
+      security: *ref_25
+    patch:
+      operationId: Treatments_update
+      summary: Mettre à jour un traitement.
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTreatmentDto'
+      responses:
+        '200':
+          description: ''
+      tags: *ref_24
+      security: *ref_25
+    delete:
+      operationId: Treatments_remove
+      summary: Supprimer un traitement (soft delete).
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '204':
+          description: ''
+      tags: *ref_24
+      security: *ref_25
   /treatments/{id}/log:
     post:
-      tags: [Treatments]
-      summary: Enregistre une prise (taken/missed/skipped)
+      operationId: Treatments_log
+      summary: Enregistrer une prise (taken/missed/skipped).
       parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              type: object
-              required: [status]
-              properties:
-                status: { type: string, enum: [taken, missed, skipped] }
-                takenAt: { type: string, format: date-time }
-                notes: { type: string }
+              $ref: '#/components/schemas/LogMedicationDto'
       responses:
         '201':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/MedicationLog' }
-
-  # ─── EXERCISES / REHAB ────────────────────────────────
+          description: ''
+      tags: *ref_24
+      security: *ref_25
+  /coach/messages:
+    get:
+      operationId: Coach_list
+      summary: Ma boîte de messages du Coach IA.
+      parameters:
+        - name: limit
+          required: true
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ''
+      tags: &ref_26
+        - Coach
+      security: &ref_27
+        - bearerAuth: []
+  /coach/messages/unacknowledged-count:
+    get:
+      operationId: Coach_count
+      summary: Nombre de messages non encore consultés (pour le badge).
+      parameters: []
+      responses:
+        '200':
+          description: ''
+      tags: *ref_26
+      security: *ref_27
+  /coach/messages/{id}/acknowledge:
+    post:
+      operationId: Coach_acknowledge
+      summary: Marquer un message comme consulté.
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '204':
+          description: ''
+      tags: *ref_26
+      security: *ref_27
   /rehab/exercises:
     get:
-      tags: [Exercises]
+      operationId: Rehab_listExercises
+      summary: Catalogue exercices (filtrable).
       parameters:
-        - { name: diseaseId, in: query, schema: { type: string } }
-        - { name: level, in: query, schema: { type: string } }
-        - { name: vrOnly, in: query, schema: { type: boolean } }
+        - name: diseaseId
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: category
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: level
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: vrOnly
+          required: true
+          in: query
+          schema:
+            type: string
       responses:
         '200':
-          content:
-            application/json:
-              schema:
-                type: array
-                items: { $ref: '#/components/schemas/Exercise' }
-
+          description: ''
+      tags: &ref_28
+        - Rehab
+      security: &ref_29
+        - bearerAuth: []
   /rehab/exercises/{id}:
     get:
-      tags: [Exercises]
+      operationId: Rehab_getExercise
+      summary: Détail d'un exercice.
       parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
       responses:
         '200':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Exercise' }
-
+          description: ''
+      tags: *ref_28
+      security: *ref_29
   /rehab/programs:
     get:
-      tags: [Rehab]
+      operationId: Rehab_listPrograms
+      summary: Mes programmes (standards + customs assignés).
       parameters:
-        - { name: diseaseId, in: query, schema: { type: string } }
+        - name: diseaseId
+          required: true
+          in: query
+          schema:
+            type: string
       responses:
         '200':
-          content:
-            application/json:
-              schema:
-                type: array
-                items: { $ref: '#/components/schemas/RehabProgram' }
-
+          description: ''
+      tags: *ref_28
+      security: *ref_29
+  /rehab/programs/{id}:
+    get:
+      operationId: Rehab_getProgram
+      summary: Détail d'un programme.
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ''
+      tags: *ref_28
+      security: *ref_29
+  /rehab/programs/{id}/progress:
+    get:
+      operationId: Rehab_getProgress
+      summary: Ma progression (étapes débloquées, % complétion).
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ''
+      tags: *ref_28
+      security: *ref_29
   /rehab/safety-check:
     post:
-      tags: [Rehab]
-      summary: SafetyGate — vérifie si exercice autorisé maintenant
+      operationId: Rehab_safetyCheck
+      summary: Évalue la sécurité d'un exercice avant lancement.
+      parameters: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              type: object
-              required: [exerciseId]
-              properties:
-                exerciseId: { type: string }
+              $ref: '#/components/schemas/SafetyCheckDto'
       responses:
         '200':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/SafetyCheckResult' }
-
+          description: ''
+      tags: *ref_28
+      security: *ref_29
   /rehab/sessions:
     get:
-      tags: [Rehab]
+      operationId: Rehab_listSessions
+      summary: Mes sessions de rééducation (historique).
       parameters:
-        - { name: diseaseId, in: query, schema: { type: string } }
-        - { name: from, in: query, schema: { type: string, format: date } }
-        - { name: to, in: query, schema: { type: string, format: date } }
-        - $ref: '#/components/parameters/Page'
-        - $ref: '#/components/parameters/Limit'
+        - name: diseaseId
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: status
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: from
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: to
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: page
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: limit
+          required: true
+          in: query
+          schema:
+            type: string
       responses:
         '200':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/PaginatedRehabSessions' }
+          description: ''
+      tags: *ref_28
+      security: *ref_29
     post:
-      tags: [Rehab]
-      summary: Démarre une session (passe SafetyGate)
+      operationId: Rehab_startSession
+      summary: Démarre une session (SafetyGate ré-évalué côté serveur).
+      parameters: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              type: object
-              required: [exerciseId, diseaseId]
-              properties:
-                exerciseId: { type: string }
-                diseaseId: { type: string }
-                programId: { type: string }
+              $ref: '#/components/schemas/StartSessionDto'
       responses:
         '201':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/RehabSession' }
-        '423':
-          description: Bloqué par SafetyGate
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/SafetyCheckResult' }
-
+          description: ''
+      tags: *ref_28
+      security: *ref_29
   /rehab/sessions/{id}/complete:
     post:
-      tags: [Rehab]
+      operationId: Rehab_completeSession
+      summary: Complète une session (auto-évaluation + détection auto cas urgents).
       parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
       requestBody:
+        required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/CompleteSessionDto' }
+            schema:
+              $ref: '#/components/schemas/CompleteSessionDto'
       responses:
-        '200':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/RehabSession' }
-
+        '201':
+          description: ''
+      tags: *ref_28
+      security: *ref_29
   /rehab/sessions/{id}/abandon:
     post:
-      tags: [Rehab]
+      operationId: Rehab_abandonSession
+      summary: Abandonne une session en cours.
       parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '204':
+          description: ''
+      tags: *ref_28
+      security: *ref_29
+  /rehab/sessions/{id}/retry:
+    post:
+      operationId: Rehab_retrySession
+      summary: Reprend l'exercice si insatisfait (max 3/jour/exercice, ancienne marquée unsatisfied_retried).
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
       requestBody:
+        required: true
         content:
           application/json:
             schema:
+              $ref: '#/components/schemas/RetrySessionDto'
+      responses:
+        '201':
+          description: ''
+      tags: *ref_28
+      security: *ref_29
+  /rehab/sessions/{id}/video:
+    post:
+      operationId: Rehab_uploadVideo
+      summary: Upload la vidéo d'exécution (MP4/WebM, max 50 Mo).
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
               type: object
+              required:
+                - file
               properties:
-                reason: { type: string }
-      responses: { '204': {} }
-
-  # ─── APPOINTMENTS ─────────────────────────────────────
+                file:
+                  type: string
+                  format: binary
+                durationSeconds:
+                  type: integer
+                  example: 120
+      responses:
+        '201':
+          description: ''
+      tags: *ref_28
+      security: *ref_29
+  /rehab/sessions/{id}/video/url:
+    get:
+      operationId: Rehab_getMyVideoUrl
+      summary: URL signée temporaire (5 min) pour relire ma vidéo.
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ''
+      tags: *ref_28
+      security: *ref_29
+  /rehab/sessions/{id}/submit-to-doctor:
+    post:
+      operationId: Rehab_submitToDoctor
+      summary: Soumet cette session à mon médecin référent pour relecture/verdict.
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitToDoctorDto'
+      responses:
+        '201':
+          description: ''
+      tags: *ref_28
+      security: *ref_29
+  /doctor/sessions/pending-review:
+    get:
+      operationId: DoctorRehab_list
+      summary: Sessions soumises en attente de mon verdict (champs masqués selon le consent scope du patient).
+      parameters:
+        - name: page
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: limit
+          required: true
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ''
+      tags: &ref_30
+        - Doctors
+      security: &ref_31
+        - bearerAuth: []
+  /doctor/sessions/{id}:
+    get:
+      operationId: DoctorRehab_getOne
+      summary: Détail d'une session soumise (avec patient populé).
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ''
+      tags: *ref_30
+      security: *ref_31
+  /doctor/sessions/{id}/video/url:
+    get:
+      operationId: DoctorRehab_getVideoUrl
+      summary: URL signée temporaire pour visionner la vidéo patient.
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ''
+      tags: *ref_30
+      security: *ref_31
+  /doctor/sessions/{id}/verdict:
+    post:
+      operationId: DoctorRehab_verdict
+      summary: Rendre un verdict (correct / to_improve / incorrect) + commentaire + recommandations.
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DoctorVerdictDto'
+      responses:
+        '201':
+          description: ''
+      tags: *ref_30
+      security: *ref_31
   /appointments:
     get:
-      tags: [Appointments]
+      operationId: Appointments_listPatient
+      summary: Mes rendez-vous (patient).
       parameters:
-        - { name: status, in: query, schema: { type: string } }
-        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - name: status
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: from
+          required: true
+          in: query
+          schema:
+            type: string
       responses:
         '200':
-          content:
-            application/json:
-              schema:
-                type: array
-                items: { $ref: '#/components/schemas/Appointment' }
+          description: ''
+      tags: &ref_32
+        - Appointments
+      security: &ref_33
+        - bearerAuth: []
     post:
-      tags: [Appointments]
+      operationId: Appointments_request
+      summary: 'Demander un rendez-vous (statut: requested).'
+      parameters: []
       requestBody:
+        required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/AppointmentRequestDto' }
+            schema:
+              $ref: '#/components/schemas/RequestAppointmentDto'
       responses:
         '201':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Appointment' }
-
+          description: ''
+      tags: *ref_32
+      security: *ref_33
   /appointments/{id}:
     patch:
-      tags: [Appointments]
+      operationId: Appointments_updateStatus
+      summary: Mettre à jour le statut (confirm/cancel/complete/no_show selon le rôle).
       parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                status: { type: string, enum: [confirmed, cancelled, completed, no_show] }
-                cancellationReason: { type: string }
-                scheduledAt: { type: string, format: date-time }
+              $ref: '#/components/schemas/UpdateAppointmentStatusDto'
       responses:
         '200':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Appointment' }
-
+          description: ''
+      tags: *ref_32
+      security: *ref_33
+  /appointments/{id}/reschedule:
+    patch:
+      operationId: Appointments_reschedule
+      summary: Reprogrammer un rendez-vous.
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RescheduleAppointmentDto'
+      responses:
+        '200':
+          description: ''
+      tags: *ref_32
+      security: *ref_33
   /doctors/{doctorId}/availabilities:
     get:
-      tags: [Appointments]
+      operationId: Appointments_getSlots
+      summary: Slots horaires disponibles pour ce médecin entre from et to (max 31 jours).
       parameters:
-        - { name: doctorId, in: path, required: true, schema: { type: string } }
-        - { name: from, in: query, schema: { type: string, format: date } }
-        - { name: to, in: query, schema: { type: string, format: date } }
+        - name: doctorId
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: from
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: to
+          required: true
+          in: query
+          schema:
+            type: string
       responses:
         '200':
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  type: object
-                  properties:
-                    date: { type: string, format: date }
-                    slots:
-                      type: array
-                      items:
-                        type: object
-                        properties:
-                          startAt: { type: string, format: date-time }
-                          endAt: { type: string, format: date-time }
-                          available: { type: boolean }
-
-  # ─── CONSENTS ─────────────────────────────────────────
-  /consents:
+          description: ''
+      tags: *ref_32
+      security: *ref_33
+  /doctor/availabilities:
     get:
-      tags: [Consents]
-      summary: Mes consentements (patient ou médecin)
+      operationId: Appointments_listMyAvailabilities
+      summary: Mes créneaux récurrents.
+      parameters: []
       responses:
         '200':
-          content:
-            application/json:
-              schema:
-                type: array
-                items: { $ref: '#/components/schemas/DataSharingConsent' }
-
-  /consents/with-doctor/{doctorId}:
+          description: ''
+      tags: *ref_32
+      security: *ref_33
     post:
-      tags: [Consents]
-      summary: Créer/mettre à jour le consentement de partage avec un médecin
-      parameters:
-        - { name: doctorId, in: path, required: true, schema: { type: string } }
+      operationId: Appointments_addAvailability
+      summary: Ajouter un créneau récurrent.
+      parameters: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              type: object
-              required: [scope]
-              properties:
-                scope:
-                  type: object
-                  properties:
-                    rehabSessions: { type: boolean }
-                    treatments: { type: boolean }
-                    diseases: { type: boolean }
-                    vrDetails: { type: boolean }
-                    messages: { type: boolean }
+              $ref: '#/components/schemas/AvailabilitySlotDto'
+      responses:
+        '201':
+          description: ''
+      tags: *ref_32
+      security: *ref_33
+  /doctor/availabilities/{id}:
+    delete:
+      operationId: Appointments_deleteAvailability
+      summary: Supprimer un créneau.
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '204':
+          description: ''
+      tags: *ref_32
+      security: *ref_33
+  /doctor/appointments:
+    get:
+      operationId: Appointments_listDoctor
+      summary: Mes rendez-vous (médecin).
+      parameters:
+        - name: status
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: from
+          required: true
+          in: query
+          schema:
+            type: string
       responses:
         '200':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/DataSharingConsent' }
-
-  /consents/with-doctor/{doctorId}/revoke:
-    post:
-      tags: [Consents]
-      parameters:
-        - { name: doctorId, in: path, required: true, schema: { type: string } }
-      responses: { '204': {} }
-
-  # ─── MESSAGING ────────────────────────────────────────
+          description: ''
+      tags: *ref_32
+      security: *ref_33
   /messaging/threads:
     get:
-      tags: [Messaging]
+      operationId: Messaging_list
+      summary: Mes conversations.
+      parameters: []
       responses:
         '200':
-          content:
-            application/json:
-              schema:
-                type: array
-                items: { $ref: '#/components/schemas/MessageThread' }
+          description: ''
+      tags: &ref_34
+        - Messaging
+      security: &ref_35
+        - bearerAuth: []
     post:
-      tags: [Messaging]
+      operationId: Messaging_createThread
+      summary: Crée (ou récupère) une conversation avec un destinataire. Échoue si consent messaging absent.
+      parameters: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              type: object
-              required: [recipientId]
-              properties:
-                recipientId: { type: string }
+              $ref: '#/components/schemas/CreateThreadDto'
       responses:
         '201':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/MessageThread' }
-
+          description: ''
+      tags: *ref_34
+      security: *ref_35
   /messaging/threads/{id}/messages:
     get:
-      tags: [Messaging]
+      operationId: Messaging_listMessages
+      summary: Messages d'une conversation (paginés à rebours).
       parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
-        - { name: before, in: query, schema: { type: string, format: date-time } }
-        - $ref: '#/components/parameters/Limit'
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: before
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: limit
+          required: true
+          in: query
+          schema:
+            type: string
       responses:
         '200':
-          content:
-            application/json:
-              schema:
-                type: array
-                items: { $ref: '#/components/schemas/Message' }
+          description: ''
+      tags: *ref_34
+      security: *ref_35
     post:
-      tags: [Messaging]
+      operationId: Messaging_send
+      summary: Envoyer un message.
       parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              type: object
-              required: [content]
-              properties:
-                content: { type: string }
+              $ref: '#/components/schemas/SendMessageDto'
       responses:
         '201':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Message' }
-
+          description: ''
+      tags: *ref_34
+      security: *ref_35
   /messaging/threads/{id}/read:
     post:
-      tags: [Messaging]
+      operationId: Messaging_markRead
+      summary: Marquer la conversation comme lue.
       parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
-      responses: { '204': {} }
-
-  # ─── NOTIFICATIONS / ADVICE ──────────────────────────
-  /notifications:
-    get:
-      tags: [Notifications]
-      parameters:
-        - { name: unreadOnly, in: query, schema: { type: boolean } }
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
       responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                type: array
-                items: { $ref: '#/components/schemas/Notification' }
-
-  /notifications/{id}/read:
-    post:
-      tags: [Notifications]
-      parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
-      responses: { '204': {} }
-
-  /advice-messages:
-    get:
-      tags: [Notifications]
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                type: array
-                items: { $ref: '#/components/schemas/AdviceMessage' }
-
-  /advice-messages/{id}/acknowledge:
-    post:
-      tags: [Notifications]
-      parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
-      responses: { '204': {} }
-
-  # ─── ANALYTICS ────────────────────────────────────────
+        '204':
+          description: ''
+      tags: *ref_34
+      security: *ref_35
   /analytics/patient:
     get:
-      tags: [Analytics]
-      summary: KPI personnels du patient
+      operationId: Analytics_patientKpis
+      summary: Mes KPI personnels (régularité, tendances, streaks, progression par maladie).
       parameters:
-        - { name: period, in: query, schema: { type: string, enum: [week, month, quarter, year] } }
+        - name: period
+          required: true
+          in: query
+          schema:
+            type: string
       responses:
         '200':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/PatientAnalytics' }
-
+          description: ''
+      tags: &ref_36
+        - Analytics
+      security: &ref_37
+        - bearerAuth: []
   /analytics/doctor:
     get:
-      tags: [Analytics]
-      summary: KPI agrégés du médecin (cohorte de patients consentants)
+      operationId: Analytics_doctorKpis
+      summary: KPI de mon activité (patients consentants, RDV, reviews en attente, verdicts).
+      parameters:
+        - name: period
+          required: true
+          in: query
+          schema:
+            type: string
       responses:
         '200':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/DoctorAnalytics' }
-
-  /analytics/admin/overview:
+          description: ''
+      tags: *ref_36
+      security: *ref_37
+  /analytics/organization:
     get:
-      tags: [Analytics]
-      summary: Vue d'ensemble admin (agrégations anonymes)
+      operationId: Analytics_orgKpis
+      summary: KPI de mon organisation (membres, sessions, top maladies, RDV). Réservé aux admins de centre/ONG/hôpital.
+      parameters:
+        - name: period
+          required: true
+          in: query
+          schema:
+            type: string
       responses:
         '200':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/AdminAnalytics' }
-
-  # ─── PLANS ────────────────────────────────────────────
-  /plans:
+          description: ''
+      tags: *ref_36
+      security: *ref_37
+  /analytics/platform:
     get:
-      tags: [Plans]
-      security: []
+      operationId: Analytics_platformKpis
+      summary: 'Vue d''ensemble de la plateforme (super_admin uniquement) : users, orgs, sessions, signups.'
+      parameters: []
       responses:
         '200':
-          content:
-            application/json:
-              schema:
-                type: array
-                items: { $ref: '#/components/schemas/Plan' }
-
-  /organizations/me/plan:
+          description: ''
+      tags: *ref_36
+      security: *ref_37
+  /health:
     get:
-      tags: [Plans]
+      operationId: Health_check
+      summary: Liveness + DB ping
+      parameters: []
       responses:
         '200':
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Plan' }
-
-  # ─── MEDIA (signed URLs internes) ─────────────────────
-  /media/upload-url:
-    post:
-      tags: [Media]
-      summary: Demande une URL signée d'upload direct (R2/Cloudinary)
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [purpose, mimeType]
-              properties:
-                purpose: { type: string, enum: [doctor_document, message_attachment] }
-                mimeType: { type: string }
-                size: { type: integer }
-      responses:
-        '200':
+          description: The Health Check is successful
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  uploadUrl: { type: string }
-                  storageKey: { type: string }
-                  expiresAt: { type: string, format: date-time }
+                  status:
+                    type: string
+                    example: ok
+                  info:
+                    type: object
+                    example: &ref_38
+                      database: &ref_39
+                        status: up
+                    additionalProperties:
+                      type: object
+                      required:
+                        - status
+                      properties:
+                        status:
+                          type: string
+                      additionalProperties: true
+                    nullable: true
+                  error:
+                    type: object
+                    example: {}
+                    additionalProperties:
+                      type: object
+                      required:
+                        - status
+                      properties:
+                        status:
+                          type: string
+                      additionalProperties: true
+                    nullable: true
+                  details:
+                    type: object
+                    example: *ref_38
+                    additionalProperties:
+                      type: object
+                      required:
+                        - status
+                      properties:
+                        status:
+                          type: string
+                      additionalProperties: true
+        '503':
+          description: The Health Check is not successful
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: error
+                  info:
+                    type: object
+                    example: *ref_38
+                    additionalProperties:
+                      type: object
+                      required:
+                        - status
+                      properties:
+                        status:
+                          type: string
+                      additionalProperties: true
+                    nullable: true
+                  error:
+                    type: object
+                    example:
+                      redis: &ref_40
+                        status: down
+                        message: Could not connect
+                    additionalProperties:
+                      type: object
+                      required:
+                        - status
+                      properties:
+                        status:
+                          type: string
+                      additionalProperties: true
+                    nullable: true
+                  details:
+                    type: object
+                    example:
+                      database: *ref_39
+                      redis: *ref_40
+                    additionalProperties:
+                      type: object
+                      required:
+                        - status
+                      properties:
+                        status:
+                          type: string
+                      additionalProperties: true
+      tags:
+        - Health
+info:
+  title: AI-Sante API
+  description: >-
+    API REST du backend AI-Sante.
 
+
+    Plateforme SaaS médicale d'accompagnement, suivi patient multi-pathologie, rééducation assistée (texte + vidéo +
+    VR), validation médecin, IA de soutien.
+
+
+    ## Authentification
+
+    La plupart des routes exigent un JWT Bearer. Obtenu via `POST /auth/login` ou `POST /auth/verify-phone` après
+    register.
+
+
+    ## Rôles
+
+    - `patient` — utilisateur principal du service
+
+    - `medecin` — prestataire de soins (statut `verified` requis pour les routes cliniques)
+
+    - `admin` — admin d'organisation (centre/ONG/hôpital)
+
+    - `super_admin` — administration plateforme
+
+
+    ## Multi-tenant
+
+    Chaque utilisateur appartient à une `Organization`. Le filtrage est automatique côté backend.
+
+
+    ## Internationalisation
+
+    Header `Accept-Language: fr` ou `?lang=fr`. Réponses multilingues sur les champs catalogue `{ fr, en }`.
+
+
+    ## Codes d'erreur stables
+
+    Chaque réponse d'erreur contient un champ `code` stable utilisable côté front pour la traduction des messages.
+  version: 1.0.0
+  contact: {}
+tags: []
+servers:
+  - url: http://localhost:3000
+    description: Local dev
+  - url: https://api.ai-sante.example.com
+    description: Production
 components:
   securitySchemes:
     bearerAuth:
-      type: http
       scheme: bearer
       bearerFormat: JWT
-
-  parameters:
-    Page:
-      name: page
-      in: query
-      schema: { type: integer, minimum: 1, default: 1 }
-    Limit:
-      name: limit
-      in: query
-      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
-
-  responses:
-    ValidationError:
-      description: Erreur de validation (champ manquant ou invalide)
-      content:
-        application/json:
-          schema: { $ref: '#/components/schemas/ApiError' }
-    Unauthorized:
-      description: Token invalide ou expiré
-      content:
-        application/json:
-          schema: { $ref: '#/components/schemas/ApiError' }
-    Forbidden:
-      description: Rôle ou statut insuffisant
-      content:
-        application/json:
-          schema: { $ref: '#/components/schemas/ApiError' }
-    Conflict:
-      description: Ressource déjà existante (téléphone/email pris)
-      content:
-        application/json:
-          schema: { $ref: '#/components/schemas/ApiError' }
-    TooManyRequests:
-      description: Rate limit
-      content:
-        application/json:
-          schema: { $ref: '#/components/schemas/ApiError' }
-
+      type: http
+      description: JWT obtenu via /auth/login ou /auth/verify-phone
   schemas:
-    LocalizedString:
+    ConsentScopeDto:
       type: object
       properties:
-        fr: { type: string }
-        en: { type: string }
-
-    ApiError:
+        rehabSessions:
+          type: boolean
+        treatments:
+          type: boolean
+        diseases:
+          type: boolean
+        vrDetails:
+          type: boolean
+        messages:
+          type: boolean
+    GrantConsentDto:
       type: object
       properties:
-        statusCode: { type: integer }
-        code: { type: string, description: "Code stable pour traduction côté front" }
-        message: { type: string }
-        details:
-          type: array
-          items:
-            type: object
-            properties:
-              field: { type: string }
-              code: { type: string }
-
-    RegisterDto:
+        scope:
+          $ref: '#/components/schemas/ConsentScopeDto'
+      required:
+        - scope
+    CreateOrganizationDto:
       type: object
-      required: [firstName, lastName, country, phoneCountryCode, phone, password, role, city]
       properties:
-        firstName: { type: string }
-        lastName: { type: string }
-        country: { type: string, example: "BJ" }
-        city: { type: string }
-        phoneCountryCode: { type: string, example: "+229" }
-        phone: { type: string, example: "12345678" }
-        email: { type: string, format: email, nullable: true }
-        password:
+        type:
           type: string
-          minLength: 10
-          description: "Min 10 chars, 1 maj, 1 min, 1 chiffre, 1 spécial"
-        role: { type: string, enum: [patient, medecin] }
-        preferredLanguage: { type: string, default: "fr" }
-
-    RegisterResponse:
-      type: object
-      properties:
-        userId: { type: string }
-        phoneE164: { type: string }
-        verificationRequired: { type: boolean }
-        nextStep:
+          enum:
+            - clinic
+            - ngo
+            - hospital
+        name:
           type: string
-          enum: [verify_phone, doctor_onboarding, patient_dashboard]
-
-    LoginDto:
-      type: object
-      required: [identifier, password]
-      properties:
-        identifier: { type: string, description: "Phone E164 ou email" }
-        password: { type: string }
-        deviceId: { type: string }
-
-    AuthTokens:
-      type: object
-      properties:
-        accessToken: { type: string }
-        refreshToken: { type: string }
-        accessTokenExpiresAt: { type: string, format: date-time }
-        user: { $ref: '#/components/schemas/User' }
-        redirect:
+        slug:
           type: string
-          enum: [patient_dashboard, doctor_onboarding, doctor_pending, doctor_dashboard, admin_dashboard]
-
-    TwoFactorChallenge:
+        country:
+          type: string
+          example: BJ
+        city:
+          type: string
+        plan:
+          type: string
+          description: Code plan SaaS à appliquer (centre / pro_medecin / ...)
+        adminFirstName:
+          type: string
+        adminLastName:
+          type: string
+        adminPhoneE164:
+          type: string
+          example: '+22912345678'
+        adminEmail:
+          type: string
+      required:
+        - type
+        - name
+        - country
+        - city
+        - plan
+        - adminFirstName
+        - adminLastName
+        - adminPhoneE164
+    UpdateOrganizationDto:
       type: object
       properties:
-        challenge: { type: string, enum: [otp_sms, totp] }
-        challengeToken: { type: string }
-        expiresAt: { type: string, format: date-time }
-
-    MeResponse:
-      allOf:
-        - $ref: '#/components/schemas/User'
-        - type: object
-          properties:
-            plan: { $ref: '#/components/schemas/Plan' }
-            doctorStatus: { type: string, nullable: true }
-            redirect: { type: string }
-
-    User:
+        name:
+          type: string
+        city:
+          type: string
+        plan:
+          type: string
+        isActive:
+          type: boolean
+    SuspendOrganizationDto:
       type: object
       properties:
-        id: { type: string }
-        organizationId: { type: string }
-        firstName: { type: string }
-        lastName: { type: string }
-        country: { type: string }
-        city: { type: string }
-        phoneE164: { type: string }
-        email: { type: string, nullable: true }
-        role: { type: string }
-        status: { type: string }
-        preferredLanguage: { type: string }
-        avatarUrl: { type: string, nullable: true }
-        phoneVerifiedAt: { type: string, format: date-time, nullable: true }
-        emailVerifiedAt: { type: string, format: date-time, nullable: true }
-        twoFactorEnabled: { type: boolean }
-        createdAt: { type: string, format: date-time }
-
+        reason:
+          type: string
+    CreateInvitationDto:
+      type: object
+      properties:
+        targetEmail:
+          type: string
+        targetPhoneE164:
+          type: string
+          example: '+22912345678'
+        message:
+          type: string
+    AcceptInvitationDto:
+      type: object
+      properties:
+        token:
+          type: string
+      required:
+        - token
     UpdateUserDto:
       type: object
       properties:
-        firstName: { type: string }
-        lastName: { type: string }
-        city: { type: string }
-        email: { type: string, format: email }
-        dateOfBirth: { type: string, format: date }
-        gender: { type: string, enum: [male, female, other, prefer_not_to_say] }
-
+        firstName:
+          type: string
+        lastName:
+          type: string
+        city:
+          type: string
+        email:
+          type: string
+        dateOfBirth:
+          type: string
+        gender:
+          type: string
+          enum:
+            - male
+            - female
+            - other
+            - prefer_not_to_say
+    UpdateLanguageDto:
+      type: object
+      properties: {}
+    SetReferringDoctorDto:
+      type: object
+      properties:
+        doctorId:
+          type: object
+          description: ID du médecin à assigner. Laisser vide pour retirer l'assignation.
+    LocalizedStringDto:
+      type: object
+      properties:
+        fr:
+          type: string
+        en:
+          type: string
     DoctorProfileDto:
       type: object
       properties:
-        licenseNumber: { type: string }
-        licenseCountry: { type: string }
-        specialty: { type: string }
+        licenseNumber:
+          type: string
+        licenseCountry:
+          type: string
+          example: BJ
+        specialty:
+          type: string
         subSpecialties:
           type: array
-          items: { type: string }
-        structureType: { type: string, enum: [private_office, hospital, clinic, ngo, freelance] }
-        structureName: { type: string }
-        bio: { $ref: '#/components/schemas/LocalizedString' }
+          items:
+            type: string
+        structureType:
+          type: string
+          enum:
+            - private_office
+            - hospital
+            - clinic
+            - ngo
+            - freelance
+        structureName:
+          type: string
+        bio:
+          $ref: '#/components/schemas/LocalizedStringDto'
         languagesSpoken:
+          example:
+            - fr
+            - en
           type: array
-          items: { type: string }
-        acceptingNewPatients: { type: boolean }
-
-    DoctorProfile:
-      allOf:
-        - $ref: '#/components/schemas/DoctorProfileDto'
-        - type: object
-          properties:
-            id: { type: string }
-            userId: { type: string }
-            doctorStatus:
-              type: string
-              enum: [incomplete_profile, pending, verified, rejected, suspended]
-            submittedAt: { type: string, format: date-time, nullable: true }
-            reviewedAt: { type: string, format: date-time, nullable: true }
-            rejectionReason: { type: string, nullable: true }
-            documents:
-              type: array
-              items: { $ref: '#/components/schemas/DoctorDocument' }
-
-    DoctorProfileWithDocs:
-      allOf:
-        - $ref: '#/components/schemas/DoctorProfile'
-        - type: object
-          properties:
-            user: { $ref: '#/components/schemas/User' }
-
-    DoctorDocument:
+          items:
+            type: string
+        acceptingNewPatients:
+          type: boolean
+    RegisterDto:
       type: object
       properties:
-        id: { type: string }
-        type: { type: string, enum: [license, diploma, id_card, other] }
-        fileName: { type: string }
-        mimeType: { type: string }
-        size: { type: integer }
-        uploadedAt: { type: string, format: date-time }
-
-    Disease:
+        firstName:
+          type: string
+          example: Cedrick
+        lastName:
+          type: string
+          example: Kone
+        country:
+          type: string
+          example: BJ
+          description: Code pays ISO 3166-1 alpha-2
+        city:
+          type: string
+          example: Cotonou
+        phoneCountryCode:
+          type: string
+          example: '+229'
+          description: Indicatif téléphonique
+        phone:
+          type: string
+          example: '12345678'
+          description: Numéro local (sans indicatif)
+        email:
+          type: string
+          example: cedrick@example.com
+        password:
+          type: string
+          example: MotDePasse2026!
+          description: Min 10 chars, au moins 1 majuscule, 1 minuscule, 1 chiffre, 1 caractère spécial
+        role:
+          type: string
+          enum:
+            - patient
+            - medecin
+        preferredLanguage:
+          type: string
+          default: fr
+      required:
+        - firstName
+        - lastName
+        - country
+        - city
+        - phoneCountryCode
+        - phone
+        - password
+        - role
+    VerifyPhoneDto:
       type: object
       properties:
-        id: { type: string }
-        code: { type: string }
-        name: { $ref: '#/components/schemas/LocalizedString' }
-        category: { type: string }
-        description: { $ref: '#/components/schemas/LocalizedString' }
-        precautions: { $ref: '#/components/schemas/LocalizedString' }
-        severityLevels:
-          type: array
-          items: { type: string }
-
-    PatientDisease:
+        phoneE164:
+          type: string
+          example: '+22912345678'
+        code:
+          type: string
+          example: '123456'
+      required:
+        - phoneE164
+        - code
+    ResendOtpDto:
       type: object
       properties:
-        id: { type: string }
-        patientId: { type: string }
-        disease: { $ref: '#/components/schemas/Disease' }
-        status: { type: string, enum: [active, paused, resolved] }
-        severity: { type: string, nullable: true }
-        diagnosedAt: { type: string, format: date, nullable: true }
-        startedAt: { type: string, format: date }
-        notes: { type: string, nullable: true }
-
-    Medication:
+        phoneE164:
+          type: string
+          example: '+22912345678'
+        purpose:
+          type: string
+          example: phone_verification
+          enum:
+            - phone_verification
+            - password_reset
+            - 2fa_login
+      required:
+        - phoneE164
+        - purpose
+    LoginDto:
       type: object
       properties:
-        id: { type: string }
-        name: { $ref: '#/components/schemas/LocalizedString' }
-        inn: { type: string }
-        category: { type: string }
-        knownSideEffects: { $ref: '#/components/schemas/LocalizedString' }
-        precautions: { $ref: '#/components/schemas/LocalizedString' }
-        requiresRestBeforeExercise:
-          type: object
-          properties:
-            enabled: { type: boolean }
-            hours: { type: integer }
-
-    TreatmentDto:
+        identifier:
+          type: string
+          example: '+22912345678'
+          description: Téléphone E.164 ou email
+        password:
+          type: string
+          example: MotDePasse2026!
+        deviceId:
+          type: string
+      required:
+        - identifier
+        - password
+    RefreshDto:
       type: object
-      required: [medicationId, dosage, frequency, startDate]
       properties:
-        medicationId: { type: string }
-        relatedDiseaseId: { type: string }
-        dosage: { type: string }
+        refreshToken:
+          type: string
+      required:
+        - refreshToken
+    VerifyDoctorDto:
+      type: object
+      properties:
+        decision:
+          type: string
+          enum:
+            - verified
+            - rejected
+            - suspended
+        rejectionReason:
+          type: string
+          description: Motif obligatoire en cas de rejet ou suspension.
+        rejectionReasonOptional:
+          type: string
+      required:
+        - decision
+    AddPatientDiseaseDto:
+      type: object
+      properties:
+        diseaseId:
+          type: string
+          example: 65a1...
+        severity:
+          type: string
+          example: moderate
+        diagnosedAt:
+          type: string
+          example: '2024-01-15'
+        notes:
+          type: string
+      required:
+        - diseaseId
+    UpdatePatientDiseaseDto:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+            - active
+            - paused
+            - resolved
+        severity:
+          type: string
+        notes:
+          type: string
+    TreatmentFrequencyDto:
+      type: object
+      properties:
+        timesPerDay:
+          type: number
+          example: 2
+        intervalHours:
+          type: number
+          example: 12
+      required:
+        - timesPerDay
+    CreateTreatmentDto:
+      type: object
+      properties:
+        medicationId:
+          type: string
+        relatedDiseaseId:
+          type: string
+        dosage:
+          type: string
+          example: 500mg
         frequency:
-          type: object
-          properties:
-            timesPerDay: { type: integer }
-            intervalHours: { type: integer }
+          $ref: '#/components/schemas/TreatmentFrequencyDto'
+        intakeTimes:
+          example:
+            - '08:00'
+            - '20:00'
+          type: array
+          items:
+            type: string
+        startDate:
+          type: string
+          example: '2026-05-15'
+        endDate:
+          type: string
+        prescribedBy:
+          type: string
+        notes:
+          type: string
+      required:
+        - medicationId
+        - dosage
+        - frequency
+        - startDate
+    UpdateTreatmentDto:
+      type: object
+      properties:
+        dosage:
+          type: string
+        frequency:
+          $ref: '#/components/schemas/TreatmentFrequencyDto'
         intakeTimes:
           type: array
-          items: { type: string, pattern: '^\d{2}:\d{2}$' }
-        startDate: { type: string, format: date }
-        endDate: { type: string, format: date }
-        prescribedBy: { type: string }
-        notes: { type: string }
-
-    Treatment:
-      allOf:
-        - $ref: '#/components/schemas/TreatmentDto'
-        - type: object
-          properties:
-            id: { type: string }
-            patientId: { type: string }
-            medication: { $ref: '#/components/schemas/Medication' }
-            isActive: { type: boolean }
-
-    MedicationLog:
-      type: object
-      properties:
-        id: { type: string }
-        treatmentId: { type: string }
-        takenAt: { type: string, format: date-time }
-        status: { type: string, enum: [taken, missed, skipped] }
-        notes: { type: string, nullable: true }
-
-    Exercise:
-      type: object
-      properties:
-        id: { type: string }
-        code: { type: string }
-        title: { $ref: '#/components/schemas/LocalizedString' }
-        description: { $ref: '#/components/schemas/LocalizedString' }
-        category: { type: string }
-        mediaType: { type: string }
-        mediaUrl: { type: string }
-        thumbnailUrl: { type: string, nullable: true }
-        durationSeconds: { type: integer }
-        intensity: { type: string }
-        level: { type: string }
-        instructions:
-          type: object
-          properties:
-            fr:
-              type: array
-              items: { type: string }
-            en:
-              type: array
-              items: { type: string }
-        safetyTags:
-          type: array
-          items: { type: string }
-        isVrEnabled: { type: boolean }
-        vrConfig:
-          type: object
-          nullable: true
-
-    RehabProgram:
-      type: object
-      properties:
-        id: { type: string }
-        name: { $ref: '#/components/schemas/LocalizedString' }
-        diseaseId: { type: string }
-        level: { type: string }
-        type: { type: string, enum: [standard, custom] }
-        exercises:
-          type: array
           items:
-            type: object
-            properties:
-              exerciseId: { type: string }
-              order: { type: integer }
-              repetitions: { type: integer }
-              durationSeconds: { type: integer }
-
-    SafetyCheckResult:
+            type: string
+        endDate:
+          type: string
+        notes:
+          type: string
+    LogMedicationDto:
       type: object
       properties:
-        passed: { type: boolean }
-        decision: { type: string, enum: [allow, warn, block] }
-        warnings:
-          type: array
-          items:
-            type: object
-            properties:
-              code: { type: string }
-              message: { $ref: '#/components/schemas/LocalizedString' }
-        blockedReason: { type: string, nullable: true }
-        alternativeExerciseIds:
-          type: array
-          items: { type: string }
-
-    RehabSession:
+        status:
+          type: string
+          enum:
+            - taken
+            - missed
+            - skipped
+        takenAt:
+          type: string
+        notes:
+          type: string
+      required:
+        - status
+    SafetyCheckDto:
       type: object
       properties:
-        id: { type: string }
-        patientId: { type: string }
-        exerciseId: { type: string }
-        programId: { type: string, nullable: true }
-        diseaseId: { type: string }
-        status: { type: string }
-        startedAt: { type: string, format: date-time }
-        completedAt: { type: string, format: date-time, nullable: true }
-        durationSeconds: { type: integer }
-        painLevel: { type: integer, nullable: true }
-        fatigueLevel: { type: integer, nullable: true }
-        satisfactionLevel: { type: integer, nullable: true }
-        patientComment: { type: string, nullable: true }
-        vrData:
-          type: object
-          nullable: true
-          properties:
-            device: { type: string }
-            appVersion: { type: string }
-            immersiveMode: { type: boolean }
-            vrSessionDurationSeconds: { type: integer }
-
+        exerciseId:
+          type: string
+      required:
+        - exerciseId
+    StartSessionDto:
+      type: object
+      properties:
+        exerciseId:
+          type: string
+        diseaseId:
+          type: string
+        programId:
+          type: string
+        stageId:
+          type: string
+      required:
+        - exerciseId
+        - diseaseId
+    VrDataDto:
+      type: object
+      properties:
+        device:
+          type: string
+          example: Quest 3
+        appVersion:
+          type: string
+        immersiveMode:
+          type: boolean
+          default: true
+        vrSessionDurationSeconds:
+          type: number
+        vrSelfScore:
+          type: number
+          minimum: 0
+          maximum: 10
     CompleteSessionDto:
       type: object
-      required: [durationSeconds]
       properties:
-        durationSeconds: { type: integer }
-        painLevel: { type: integer, minimum: 0, maximum: 10 }
-        fatigueLevel: { type: integer, minimum: 0, maximum: 10 }
-        satisfactionLevel: { type: integer, minimum: 0, maximum: 10 }
-        patientComment: { type: string }
+        durationSeconds:
+          type: number
+          example: 600
+        painLevel:
+          type: number
+          minimum: 0
+          maximum: 10
+        fatigueLevel:
+          type: number
+          minimum: 0
+          maximum: 10
+        satisfactionLevel:
+          type: number
+          minimum: 0
+          maximum: 10
+        satisfaction:
+          type: string
+          enum:
+            - satisfied
+            - neutral
+            - unsatisfied
+        difficulty:
+          type: string
+          enum:
+            - easy
+            - medium
+            - hard
+        gestureReproduction:
+          type: string
+          enum:
+            - 'yes'
+            - partial
+            - 'no'
+        patientComment:
+          type: string
+        patientQuestion:
+          type: string
+          description: Question explicite pour le médecin (déclenche une soumission automatique).
         vrData:
-          type: object
-          properties:
-            device: { type: string }
-            appVersion: { type: string }
-            immersiveMode: { type: boolean }
-            vrSessionDurationSeconds: { type: integer }
-
-    AppointmentRequestDto:
-      type: object
-      required: [doctorId, scheduledAt, mode]
-      properties:
-        doctorId: { type: string }
-        scheduledAt: { type: string, format: date-time }
-        durationMinutes: { type: integer, default: 30 }
-        mode: { type: string, enum: [in_person, video, phone] }
-        reason: { type: string }
-
-    Appointment:
+          $ref: '#/components/schemas/VrDataDto'
+      required:
+        - durationSeconds
+    RetrySessionDto:
       type: object
       properties:
-        id: { type: string }
-        patient: { $ref: '#/components/schemas/User' }
-        doctor: { $ref: '#/components/schemas/User' }
-        scheduledAt: { type: string, format: date-time }
-        durationMinutes: { type: integer }
-        mode: { type: string }
-        status: { type: string }
-        reason: { type: string, nullable: true }
-
-    DataSharingConsent:
+        reason:
+          type: string
+          description: Raison de la reprise.
+    SubmitToDoctorDto:
       type: object
       properties:
-        id: { type: string }
-        patientId: { type: string }
-        doctorId: { type: string }
-        scope:
-          type: object
-          properties:
-            rehabSessions: { type: boolean }
-            treatments: { type: boolean }
-            diseases: { type: boolean }
-            vrDetails: { type: boolean }
-            messages: { type: boolean }
-        status: { type: string, enum: [pending, granted, revoked] }
-        grantedAt: { type: string, format: date-time, nullable: true }
-        revokedAt: { type: string, format: date-time, nullable: true }
-
-    MessageThread:
+        patientQuestion:
+          type: string
+          description: Question ou contexte pour le médecin.
+    DoctorVerdictDto:
       type: object
       properties:
-        id: { type: string }
-        participants:
-          type: array
-          items: { $ref: '#/components/schemas/User' }
-        lastMessageAt: { type: string, format: date-time }
-        lastMessagePreview: { type: string }
-        unreadCount: { type: integer }
-
-    Message:
+        status:
+          type: string
+          enum:
+            - correct
+            - to_improve
+            - incorrect
+        comment:
+          type: string
+        nextRecommendation:
+          type: string
+          description: 'Recommandation pour la suite (ex: "Refaire 3 fois cette semaine").'
+      required:
+        - status
+    RequestAppointmentDto:
       type: object
       properties:
-        id: { type: string }
-        threadId: { type: string }
-        senderId: { type: string }
-        content: { type: string }
-        sentAt: { type: string, format: date-time }
-        attachments:
-          type: array
-          items:
-            type: object
-            properties:
-              storageKey: { type: string }
-              fileName: { type: string }
-              mimeType: { type: string }
-              size: { type: integer }
-
-    Notification:
+        doctorId:
+          type: string
+        scheduledAt:
+          type: string
+          example: '2026-06-15T10:00:00.000Z'
+        durationMinutes:
+          type: number
+          default: 30
+        mode:
+          type: string
+          enum:
+            - in_person
+            - video
+            - phone
+        reason:
+          type: string
+      required:
+        - doctorId
+        - scheduledAt
+        - mode
+    UpdateAppointmentStatusDto:
       type: object
       properties:
-        id: { type: string }
-        type: { type: string }
-        title: { $ref: '#/components/schemas/LocalizedString' }
-        body: { $ref: '#/components/schemas/LocalizedString' }
-        data: { type: object }
-        readAt: { type: string, format: date-time, nullable: true }
-        sentAt: { type: string, format: date-time }
-
-    AdviceMessage:
+        status:
+          type: string
+          enum:
+            - confirmed
+            - cancelled
+            - completed
+            - no_show
+        cancellationReason:
+          type: string
+        doctorNotes:
+          type: string
+      required:
+        - status
+    RescheduleAppointmentDto:
       type: object
       properties:
-        id: { type: string }
-        type: { type: string }
-        severity: { type: string, enum: [info, warning, urgent] }
-        title: { $ref: '#/components/schemas/LocalizedString' }
-        body: { $ref: '#/components/schemas/LocalizedString' }
-        ruleId: { type: string }
-        relatedEntityType: { type: string, nullable: true }
-        relatedEntityId: { type: string, nullable: true }
-        acknowledgedAt: { type: string, format: date-time, nullable: true }
-
-    Plan:
+        scheduledAt:
+          type: string
+        reason:
+          type: string
+      required:
+        - scheduledAt
+    AvailabilitySlotDto:
       type: object
       properties:
-        code: { type: string }
-        name: { $ref: '#/components/schemas/LocalizedString' }
-        description: { $ref: '#/components/schemas/LocalizedString' }
-        priceMonthly:
-          type: object
-          additionalProperties: { type: number }
-        features:
-          type: object
-          additionalProperties: { type: boolean }
-        limits:
-          type: object
-
-    PatientAnalytics:
-      type: object
-      properties:
-        period: { type: string }
-        regularityScore: { type: number, description: "0-100" }
-        completedSessions: { type: integer }
-        abandonedSessions: { type: integer }
-        averagePainTrend: { type: number, description: "Delta période précédente" }
-        averageFatigueTrend: { type: number }
-        medicationCompliance: { type: number, description: "0-100" }
-        progressByDisease:
+        weekday:
+          type: number
+          minimum: 0
+          maximum: 6
+        startTime:
+          type: string
+          example: '08:00'
+        endTime:
+          type: string
+          example: '17:00'
+        slotDurationMinutes:
+          type: number
+          default: 30
+        modes:
           type: array
           items:
-            type: object
-            properties:
-              diseaseId: { type: string }
-              sessions: { type: integer }
-              regularity: { type: number }
-              trend: { type: string, enum: [improving, stable, declining] }
-
-    DoctorAnalytics:
+            type: string
+            enum:
+              - in_person
+              - video
+              - phone
+        isActive:
+          type: boolean
+      required:
+        - weekday
+        - startTime
+        - endTime
+    CreateThreadDto:
       type: object
       properties:
-        totalPatients: { type: integer }
-        activePatients: { type: integer }
-        upcomingAppointments: { type: integer }
-        pendingMessages: { type: integer }
-        patientsWithAlerts: { type: integer }
-        cohortRegularity: { type: number }
-
-    AdminAnalytics:
+        recipientId:
+          type: string
+      required:
+        - recipientId
+    SendMessageDto:
       type: object
       properties:
-        totalUsers: { type: integer }
-        usersByRole:
-          type: object
-          additionalProperties: { type: integer }
-        doctorsByStatus:
-          type: object
-          additionalProperties: { type: integer }
-        totalSessions: { type: integer }
-        totalVrSessions: { type: integer }
-        sessionsThisMonth: { type: integer }
-        signupsThisMonth: { type: integer }
-
-    PaginatedPatients:
-      type: object
-      properties:
-        items:
-          type: array
-          items: { $ref: '#/components/schemas/User' }
-        total: { type: integer }
-        page: { type: integer }
-        limit: { type: integer }
-
-    PaginatedDoctors:
-      type: object
-      properties:
-        items:
-          type: array
-          items: { $ref: '#/components/schemas/DoctorProfileWithDocs' }
-        total: { type: integer }
-        page: { type: integer }
-        limit: { type: integer }
-
-    PaginatedUsers:
-      type: object
-      properties:
-        items:
-          type: array
-          items: { $ref: '#/components/schemas/User' }
-        total: { type: integer }
-        page: { type: integer }
-        limit: { type: integer }
-
-    PaginatedRehabSessions:
-      type: object
-      properties:
-        items:
-          type: array
-          items: { $ref: '#/components/schemas/RehabSession' }
-        total: { type: integer }
-        page: { type: integer }
-        limit: { type: integer }
-
-    Organization:
-      type: object
-      properties:
-        id: { type: string }
-        type: { type: string, enum: [personal, clinic, ngo, hospital] }
-        name: { type: string }
-        slug: { type: string, nullable: true }
-        country: { type: string }
-        city: { type: string }
-        ownerId: { type: string }
-        adminIds:
-          type: array
-          items: { type: string }
-        plan: { type: string }
-        planExpiresAt: { type: string, format: date-time, nullable: true }
-        settings:
-          type: object
-          properties:
-            defaultLanguage: { type: string }
-            timezone: { type: string }
-            logoUrl: { type: string, nullable: true }
-            primaryColor: { type: string, nullable: true }
-        isActive: { type: boolean }
-        createdAt: { type: string, format: date-time }
-
-    OrganizationInvitation:
-      type: object
-      properties:
-        id: { type: string }
-        organizationId: { type: string }
-        invitedBy: { type: string }
-        targetEmail: { type: string, nullable: true }
-        targetPhoneE164: { type: string, nullable: true }
-        targetRole: { type: string }
-        status: { type: string, enum: [pending, accepted, expired, cancelled] }
-        expiresAt: { type: string, format: date-time }
-        acceptedAt: { type: string, format: date-time, nullable: true }
-        createdAt: { type: string, format: date-time }
-
-    OrganizationAnalytics:
-      type: object
-      properties:
-        period: { type: string }
-        totalMembers: { type: integer }
-        activeDoctors: { type: integer }
-        totalPatients: { type: integer }
-        activePatients: { type: integer }
-        sessionsCount: { type: integer }
-        sessionsTrend: { type: number, description: "Delta vs période précédente" }
-        topDiseases:
-          type: array
-          items:
-            type: object
-            properties:
-              diseaseId: { type: string }
-              name: { $ref: '#/components/schemas/LocalizedString' }
-              patientCount: { type: integer }
-        upcomingAppointments: { type: integer }
-
-    PaginatedOrganizations:
-      type: object
-      properties:
-        items:
-          type: array
-          items: { $ref: '#/components/schemas/Organization' }
-        total: { type: integer }
-        page: { type: integer }
-        limit: { type: integer }
-
-    PaginatedAuditLogs:
-      type: object
-      properties:
-        items:
-          type: array
-          items:
-            type: object
-            properties:
-              id: { type: string }
-              actorId: { type: string }
-              actorRole: { type: string }
-              action: { type: string }
-              targetType: { type: string }
-              targetId: { type: string }
-              createdAt: { type: string, format: date-time }
-              ipAddress: { type: string }
-        total: { type: integer }
-        page: { type: integer }
-        limit: { type: integer }
-
-    PatientSummary:
-      type: object
-      properties:
-        patient: { $ref: '#/components/schemas/User' }
-        consentScope:
-          type: object
-          properties:
-            rehabSessions: { type: boolean }
-            treatments: { type: boolean }
-            diseases: { type: boolean }
-            vrDetails: { type: boolean }
-            messages: { type: boolean }
-        diseases:
-          type: array
-          items: { $ref: '#/components/schemas/PatientDisease' }
-        recentSessions:
-          type: array
-          items: { $ref: '#/components/schemas/RehabSession' }
-        analytics: { $ref: '#/components/schemas/PatientAnalytics' }
+        content:
+          type: string
+      required:
+        - content

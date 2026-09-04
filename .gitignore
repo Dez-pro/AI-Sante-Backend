@@ -33,6 +33,9 @@ logs/
 tmp/
 temp/
 
+# Uploads locaux (dev only)
+uploads/
+
 # Secrets / keys
 *.pem
 *.key

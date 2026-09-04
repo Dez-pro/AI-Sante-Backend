@@ -33,7 +33,7 @@ export default () => ({
   app: {
     nodeEnv: process.env.NODE_ENV,
     port: parseInt(process.env.PORT ?? '3000', 10),
-    apiPrefix: process.env.API_PREFIX ?? 'v1',
+    apiPrefix: process.env.API_PREFIX ?? '',
     appUrl: process.env.APP_URL,
     corsOrigins: (process.env.CORS_ORIGINS ?? '')
       .split(',')
@@ -55,6 +55,9 @@ export default () => ({
   security: {
     bcryptCost: parseInt(process.env.BCRYPT_COST ?? '12', 10),
   } as SecurityConfig,
+  payments: {
+    enforcementEnabled: process.env.PAYMENT_ENFORCEMENT_ENABLED === 'true',
+  },
   throttle: {
     ttl: parseInt(process.env.THROTTLE_TTL ?? '60', 10),
     limit: parseInt(process.env.THROTTLE_LIMIT ?? '120', 10),
@@ -95,5 +98,36 @@ export default () => ({
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean),
+  },
+  medicalKnowledge: {
+    who: {
+      clientId: process.env.WHO_ICD_CLIENT_ID,
+      clientSecret: process.env.WHO_ICD_CLIENT_SECRET,
+    },
+    openfda: {
+      apiKey: process.env.OPENFDA_API_KEY,
+    },
+  },
+  llm: {
+    primaryProvider: process.env.AI_PRIMARY_PROVIDER ?? 'claude',
+    fallbackProvider: process.env.AI_FALLBACK_PROVIDER ?? 'openai',
+    timeoutMs: parseInt(process.env.AI_TIMEOUT_MS ?? '15000', 10),
+    transcriptionProvider: process.env.AI_TRANSCRIPTION_PROVIDER ?? 'openai',
+    transcriptionModel:
+      process.env.AI_TRANSCRIPTION_MODEL ?? 'gpt-4o-mini-transcribe',
+    claude: {
+      apiKey: process.env.ANTHROPIC_API_KEY,
+      model: process.env.ANTHROPIC_MODEL ?? 'claude-sonnet-4-5',
+    },
+    groq: {
+      apiKey: process.env.GROQ_API_KEY,
+      model: process.env.GROQ_MODEL ?? 'llama-3.1-8b-instant',
+      transcriptionModel:
+        process.env.GROQ_TRANSCRIPTION_MODEL ?? 'whisper-large-v3-turbo',
+    },
+    openai: {
+      apiKey: process.env.OPENAI_API_KEY,
+      model: process.env.OPENAI_MODEL ?? 'gpt-4o',
+    },
   },
 });

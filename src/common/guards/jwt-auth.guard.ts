@@ -1,4 +1,8 @@
-import { ExecutionContext, Injectable } from '@nestjs/common';
+import {
+  ExecutionContext,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AuthGuard } from '@nestjs/passport';
 import { getRequestContext } from '../context/request-context';
@@ -25,7 +29,19 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
 
   handleRequest<TUser = any>(err: unknown, user: TUser, info: unknown): TUser {
     if (err || !user) {
-      throw err || new Error('Unauthorized');
+      // Différencier "token expiré" du reste pour que le front déclenche
+      // proprement le refresh single-flight côté apiClient.
+      const tokenExpired =
+        typeof info === 'object' &&
+        info !== null &&
+        (info as { name?: string }).name === 'TokenExpiredError';
+
+      throw new UnauthorizedException({
+        code: tokenExpired ? 'token_expired' : 'unauthorized',
+        message: tokenExpired
+          ? 'Votre session a expiré. Reconnectez-vous.'
+          : 'Authentification requise.',
+      });
     }
     // Enrichit le RequestContext avec les infos du JWT
     const ctx = getRequestContext();

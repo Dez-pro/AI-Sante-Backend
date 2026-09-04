@@ -61,6 +61,18 @@ export class HttpExceptionFilter implements ExceptionFilter {
       }
     } else if (exception instanceof Error) {
       this.logger.error(exception.message, exception.stack);
+      // Erreurs réseau Mongo → message clair pour l'utilisateur
+      const errName = exception.constructor?.name ?? '';
+      if (
+        errName === 'MongoNetworkTimeoutError' ||
+        errName === 'MongoServerSelectionError' ||
+        errName === 'MongoNetworkError'
+      ) {
+        status = HttpStatus.SERVICE_UNAVAILABLE;
+        code = 'database_unavailable';
+        message =
+          'La base de données est temporairement indisponible. Réessayez dans quelques instants.';
+      }
     }
 
     const body: ApiErrorBody = {

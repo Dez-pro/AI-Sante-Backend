@@ -62,8 +62,11 @@ export function tenantScopePlugin(schema: Schema): void {
     });
   }
 
-  // Sur save() : si organizationId non fourni, le forcer depuis le contexte
-  schema.pre('save', function (next) {
+  // Sur validate() : si organizationId non fourni, le forcer depuis le contexte.
+  // ATTENTION : doit être `pre('validate')` et NON `pre('save')`, car
+  // Mongoose valide AVANT pre('save') → un hook 'save' ne pourrait pas
+  // empêcher l'erreur "Path `organizationId` is required".
+  schema.pre('validate', function (next) {
     const doc = this as any;
     if (!doc.organizationId) {
       const ctx = getRequestContext();
