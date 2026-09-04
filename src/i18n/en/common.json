@@ -1,0 +1,18 @@
+{
+  "greeting": "Welcome to AI-Sante",
+  "errors": {
+    "unauthorized": "Authentication required.",
+    "forbidden": "You don't have the required permissions.",
+    "not_found": "Resource not found.",
+    "validation_error": "Field validation failed.",
+    "internal_server_error": "An internal error occurred.",
+    "phone_already_used": "This phone number is already in use.",
+    "email_already_used": "This email address is already in use.",
+    "invalid_credentials": "Invalid credentials.",
+    "password_too_weak": "The password does not meet the security requirements.",
+    "consent_required": "Patient consent is required.",
+    "doctor_status_required": "Your professional profile must be verified.",
+    "otp_invalid": "The verification code is invalid or expired.",
+    "otp_max_attempts": "Too many attempts. Please try again later."
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "greeting": "Bienvenue sur AI-Santé",
+  "errors": {
+    "unauthorized": "Authentification requise.",
+    "forbidden": "Vous n'avez pas les droits nécessaires.",
+    "not_found": "Ressource introuvable.",
+    "validation_error": "Validation des champs échouée.",
+    "internal_server_error": "Une erreur interne est survenue.",
+    "phone_already_used": "Ce numéro de téléphone est déjà utilisé.",
+    "email_already_used": "Cette adresse email est déjà utilisée.",
+    "invalid_credentials": "Identifiants incorrects.",
+    "password_too_weak": "Le mot de passe ne respecte pas les exigences de sécurité.",
+    "consent_required": "Le consentement du patient est requis.",
+    "doctor_status_required": "Votre profil professionnel doit être validé.",
+    "otp_invalid": "Le code de vérification est invalide ou expiré.",
+    "otp_max_attempts": "Trop de tentatives. Veuillez réessayer plus tard."
+  }
+}
